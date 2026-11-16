@@ -1,5 +1,5 @@
 kind: Added
-body: '**EXPERIMENTAL**: Added the `RelRecursiveUnion` and `RexWorkingTable` plan operators.'
+body: '**EXPERIMENTAL**: Added the `RelRecursiveUnion` and `RexWorkingTable` plan operators, and `WithListElement.getColumns()`.'
 time: 2026-12-01T15:17:00.104319-08:00
 custom:
     Author: xd1313113
