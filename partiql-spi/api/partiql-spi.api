@@ -344,6 +344,7 @@ public final class org/partiql/spi/errors/PError : org/partiql/spi/Enum {
 	public static final field INVALID_EXCLUDE_PATH I
 	public static final field INVALID_JSON_PATH I
 	public static final field INVALID_JSON_TEXT I
+	public static final field INVALID_RECURSIVE_QUERY I
 	public static final field INVALID_WINDOW_FUNCTION I
 	public static final field JSON_DUPLICATE_KEY I
 	public static final field JSON_LIMIT_EXCEEDED I

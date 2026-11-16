@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'An inlined `WITH` list element that references a variable of an enclosing query, or contains a lateral join, now reports `FEATURE_NOT_SUPPORTED` instead of an internal error.'
+time: 2026-12-01T15:17:01.146156-08:00
+custom:
+    Author: xd1313113

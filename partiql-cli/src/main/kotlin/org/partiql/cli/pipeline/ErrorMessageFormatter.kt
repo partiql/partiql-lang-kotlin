@@ -49,6 +49,7 @@ object ErrorMessageFormatter {
             ErrorCodeString.JSON_LIMIT_EXCEEDED -> jsonLimitExceeded(error)
             ErrorCodeString.JSON_DUPLICATE_KEY -> jsonDuplicateKey(error)
             ErrorCodeString.INVALID_JSON_PATH -> invalidJsonPath(error)
+            ErrorCodeString.INVALID_RECURSIVE_QUERY -> invalidRecursiveQuery(error)
             ErrorCodeString.ALL -> "INTERNAL ERROR: This should never have occurred."
             null -> "Unrecognized error code received: ${error.code()}"
         }
@@ -231,6 +232,17 @@ object ErrorMessageFormatter {
         val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
         val offsetStr = prepare(offset?.toString(), " at offset ")
         return "JSON text repeats a key$offsetStr, which WITH UNIQUE KEYS does not allow."
+    }
+
+    /**
+     * @see PError.INVALID_RECURSIVE_QUERY
+     */
+    private fun invalidRecursiveQuery(error: PError): String {
+        val name = error.getOrNull("NAME", String::class.java)
+        val message = error.getOrNull("MESSAGE", String::class.java)
+        val nameStr = prepare(name, " ")
+        val messageStr = prepare(message, ": ")
+        return "Invalid recursive query$nameStr$messageStr."
     }
 
     /**
