@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'Fixed `ExprQuerySet.getChildren()` omitting the `WITH` clause, so default AST traversal skipped CTE bodies. Fixes [#1972](https://github.com/partiql/partiql-lang-kotlin/issues/1972).'
+time: 2026-11-29T15:15:00.000000+00:00
+custom:
+    Author: cestercian
