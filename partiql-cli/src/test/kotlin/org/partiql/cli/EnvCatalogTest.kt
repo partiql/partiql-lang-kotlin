@@ -19,6 +19,19 @@ class EnvCatalogTest {
         assertNotNull(catalog.getTable(session(), Name.of("orders")))
     }
 
+    // An Ion literal in an env file, such as `{orders: [1]}`, evaluates to a variant. It loaded on main, so it must
+    // still load.
+    @Test
+    fun variantHoldingAStructLoadsEachFieldAsATable() {
+        val catalog = MainCommand().envCatalog(Datum.ion("{orders: [1]}"))
+        assertNotNull(catalog.getTable(session(), Name.of("orders")))
+    }
+
+    @Test
+    fun variantHoldingAnythingElseIsRejected() {
+        assertThrows<InvalidOperationException> { MainCommand().envCatalog(Datum.ion("1")) }
+    }
+
     @Test
     @Suppress("DEPRECATION")
     fun jsonObjectIsRejected() {

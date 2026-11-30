@@ -338,14 +338,15 @@ internal class MainCommand : Runnable {
     }
 
     /**
-     * Build a catalog from an environment datum, which must be a struct or a row.
+     * Build a catalog from an environment datum, which must be a struct, a row, or a variant that holds a struct, such
+     * as an Ion literal `{orders: [1, 2, 3]}`. A variant that holds anything else throws from [Datum.getFields].
      *
      * @throws InvalidOperationException if the datum is any other type, including `JSON`, whose objects also answer
      * [Datum.getFields].
      */
     internal fun envCatalog(datum: Datum, inferredType: PType? = null): Catalog {
         val code = datum.type.code()
-        if (datum.isNull || datum.isMissing || (code != PType.STRUCT && code != PType.ROW)) {
+        if (datum.isNull || datum.isMissing || (code != PType.STRUCT && code != PType.ROW && code != PType.VARIANT)) {
             throw InvalidOperationException(datum.type, "getFields")
         }
         val catalogName = "default"
