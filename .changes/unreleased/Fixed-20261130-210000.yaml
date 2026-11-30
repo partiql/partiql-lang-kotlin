@@ -1,0 +1,5 @@
+kind: Fixed
+body: '`CAST(x AS ARRAY)` now works like `CAST(x AS LIST)` instead of failing with `INTERNAL_ERROR`, and a parameterized `ARRAY<T>` or `STRUCT<...>` as a `CAST` or `IS` type is reported as a `FEATURE_NOT_SUPPORTED` syntax error.'
+time: 2026-11-30T21:00:00.000000+05:30
+custom:
+    Author: cestercian

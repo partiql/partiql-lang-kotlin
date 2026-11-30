@@ -1287,6 +1287,7 @@ internal object RexConverter {
                 DataType.TUPLE -> PType.struct()
                 // <collection type>
                 DataType.LIST -> PType.array()
+                DataType.ARRAY -> PType.array()
                 DataType.BAG -> PType.bag()
                 // <user defined type>
                 DataType.USER_DEFINED -> TODO("Custom type not supported ")
