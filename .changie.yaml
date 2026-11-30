@@ -12,7 +12,16 @@ versionFormat: '## [{{.Version}}](https://github.com/partiql/partiql-lang-kotlin
 kindFormat: '### {{.Kind}}'
 changeFormat: '- {{.Body}}'
 footerFormat: |
-  {{- with (customs .Changes "Author" | uniq) }}
+  {{- /* Dedupe authors case-insensitively (GitHub usernames are case-insensitive), keeping the first spelling seen. */}}
+  {{- $seen := list }}
+  {{- $authors := list }}
+  {{- range (customs .Changes "Author") }}
+  {{- if not (has (lower .) $seen) }}
+  {{- $seen = append $seen (lower .) }}
+  {{- $authors = append $authors . }}
+  {{- end }}
+  {{- end }}
+  {{- with $authors }}
   ### Contributors
 
   - Thank you to all who have contributed!
