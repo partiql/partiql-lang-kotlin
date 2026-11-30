@@ -3423,6 +3423,62 @@ internal class PlanTyperTestsPorted {
                     )
                 ),
                 catalog = "aggregations"
+            ),
+            // SQL:2023 Subclause 10.9: the declared type of MIN/MAX is the declared type of the argument.
+            SuccessTestCase(
+                name = "MAX over STRING",
+                query = "SELECT VALUE MAX(x) FROM << 'a', 'c', 'b' >> AS x",
+                expected = PType.bag(PType.string()),
+            ),
+            SuccessTestCase(
+                name = "MIN over STRING",
+                query = "SELECT VALUE MIN(x) FROM << 'a', 'c', 'b' >> AS x",
+                expected = PType.bag(PType.string()),
+            ),
+            SuccessTestCase(
+                name = "MAX over VARCHAR(5)",
+                query = "SELECT VALUE MAX(x) FROM << CAST('a' AS VARCHAR(5)), CAST('c' AS VARCHAR(5)) >> AS x",
+                expected = PType.bag(PType.varchar(5)),
+            ),
+            SuccessTestCase(
+                name = "MIN over CHAR(3)",
+                query = "SELECT VALUE MIN(x) FROM << CAST('a' AS CHAR(3)), CAST('c' AS CHAR(3)) >> AS x",
+                expected = PType.bag(PType.character(3)),
+            ),
+            SuccessTestCase(
+                name = "MAX over TIMESTAMP(3)",
+                query = "SELECT VALUE MAX(x) FROM << CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP(3)), CAST(TIMESTAMP '2021-01-01 00:00:00' AS TIMESTAMP(3)) >> AS x",
+                expected = PType.bag(PType.timestamp(3)),
+            ),
+            SuccessTestCase(
+                name = "MIN over TIMESTAMP WITH TIME ZONE",
+                query = "SELECT VALUE MIN(x) FROM << CAST(TIMESTAMP '2020-01-01 00:00:00+00:00' AS TIMESTAMP(6) WITH TIME ZONE) >> AS x",
+                expected = PType.bag(PType.timestampz(6)),
+            ),
+            SuccessTestCase(
+                name = "MIN over DATE",
+                query = "SELECT VALUE MIN(x) FROM << DATE '2020-01-01', DATE '2021-01-01' >> AS x",
+                expected = PType.bag(PType.date()),
+            ),
+            SuccessTestCase(
+                name = "MAX over DATE",
+                query = "SELECT VALUE MAX(x) FROM << DATE '2020-01-01', DATE '2021-01-01' >> AS x",
+                expected = PType.bag(PType.date()),
+            ),
+            SuccessTestCase(
+                name = "MAX over TIME(2)",
+                query = "SELECT VALUE MAX(x) FROM << CAST(TIME '12:00:00' AS TIME(2)) >> AS x",
+                expected = PType.bag(PType.time(2)),
+            ),
+            SuccessTestCase(
+                name = "MAX over BOOL",
+                query = "SELECT VALUE MAX(x) FROM << true, false >> AS x",
+                expected = PType.bag(PType.bool()),
+            ),
+            SuccessTestCase(
+                name = "MAX over mixed types is dynamic",
+                query = "SELECT VALUE MAX(x) FROM << 1, 'a' >> AS x",
+                expected = PType.bag(PType.dynamic()),
             )
         )
 
@@ -3958,8 +4014,14 @@ internal class PlanTyperTestsPorted {
             SuccessTestCase(
                 name = "MAX window over STRING",
                 query = "SELECT VALUE MAX(t.c) OVER (ORDER BY t.b) FROM main.T AS t",
-                // Same as the group aggregate MAX(STRING), which resolves to the dynamic MAX.
-                expected = PType.bag(PType.dynamic()),
+                // Same as the group aggregate MAX(STRING): the argument's type.
+                expected = PType.bag(PType.string()),
+                warnings = windowWarning,
+            ),
+            SuccessTestCase(
+                name = "MIN window over DATE",
+                query = "SELECT VALUE MIN(t.d) OVER (PARTITION BY t.k ORDER BY t.d) FROM << { 'k': 1, 'd': DATE '2020-01-01' }, { 'k': 1, 'd': DATE '2021-01-01' } >> AS t",
+                expected = PType.bag(PType.date()),
                 warnings = windowWarning,
             ),
             SuccessTestCase(

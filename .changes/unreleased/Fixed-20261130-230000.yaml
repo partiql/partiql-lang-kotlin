@@ -1,0 +1,5 @@
+kind: Fixed
+body: Fixed `MIN` and `MAX` over character string, `BOOL`, and datetime arguments being typed as `DYNAMIC`; they now return the argument's type ([#2016](https://github.com/partiql/partiql-lang-kotlin/issues/2016)).
+time: 2026-11-30T23:00:00Z
+custom:
+  Author: xd1313113
