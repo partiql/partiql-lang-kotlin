@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'The CLI prints `TIME` and `TIMESTAMP` values as literals the parser reads back, such as `TIMESTAMP ''2024-01-01 00:00:00+00:00''`: a space between date and time, seconds always written, and UTC as `+00:00`. It used to print forms such as `TIME ''05:02''` and `TIMESTAMP ''2024-01-01T00:00Z''`, which the parser rejects. This also applies to a datetime inside a value of type `JSON`.'
+time: 2026-11-30T11:33:44.948373-08:00
+custom:
+    Author: XuechunHHH

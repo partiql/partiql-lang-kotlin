@@ -7,6 +7,8 @@ import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.DatumWriter
 import org.partiql.spi.value.JsonKind
+import java.time.LocalTime
+import java.time.ZoneOffset
 import kotlin.math.absoluteValue
 
 class DatumWriterTextPretty(
@@ -106,19 +108,19 @@ class DatumWriterTextPretty(
 
     private fun writeTime(datum: Datum) {
         this.out.print("TIME '")
-        this.out.print(datum.localTime.toString())
+        this.out.print(timeText(datum.localTime))
         this.out.print("'")
     }
 
     private fun writeTimez(datum: Datum) {
         this.out.print("TIME '")
-        this.out.print(datum.offsetTime.toString())
+        this.out.print(timeText(datum.offsetTime.toLocalTime()) + offsetText(datum.offsetTime.offset))
         this.out.print("'")
     }
 
     private fun writeTimestamp(datum: Datum) {
         this.out.print("TIMESTAMP '")
-        this.out.print(datum.localDateTime.toString())
+        this.out.print(datum.localDateTime.toLocalDate().toString() + " " + timeText(datum.localDateTime.toLocalTime()))
         this.out.print("'")
     }
 
@@ -130,9 +132,19 @@ class DatumWriterTextPretty(
 
     private fun writeTimestampz(datum: Datum) {
         this.out.print("TIMESTAMP '")
-        this.out.print(datum.offsetDateTime.toString())
+        val t = datum.offsetDateTime
+        this.out.print(t.toLocalDate().toString() + " " + timeText(t.toLocalTime()) + offsetText(t.offset))
         this.out.print("'")
     }
+
+    /**
+     * A time as the parser reads it back. `LocalTime.toString()` leaves out zero seconds, as in `05:02`, which the
+     * parser rejects, so the seconds are always written.
+     */
+    private fun timeText(time: LocalTime): String = time.toString().let { if (time.second == 0 && time.nano == 0) "$it:00" else it }
+
+    /** An offset as `+hh:mm`. `ZoneOffset.toString()` writes UTC as `Z`, which the parser rejects. */
+    private fun offsetText(offset: ZoneOffset): String = if (offset == ZoneOffset.UTC) "+00:00" else offset.toString()
 
     private fun writeDate(datum: Datum) {
         this.out.print("DATE '")
