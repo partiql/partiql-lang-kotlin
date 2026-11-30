@@ -31,7 +31,7 @@ For release notes for `0.x`, see [archive/CHANGELOG-0.x.md](./archive/CHANGELOG-
 
 - Thank you to all who have contributed!
 - @XuechunHHH
-- @cestercian
+- @Cestercian
 - @xd1313113
 
 ## [1.7.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.7.0) - 2026-11-16
