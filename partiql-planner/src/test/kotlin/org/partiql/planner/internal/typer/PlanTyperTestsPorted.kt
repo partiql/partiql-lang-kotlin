@@ -3476,6 +3476,26 @@ internal class PlanTyperTestsPorted {
                 expected = PType.bag(PType.bool()),
             ),
             SuccessTestCase(
+                name = "MIN over INTERVAL DAY",
+                query = "SELECT VALUE MIN(x) FROM << INTERVAL '1' DAY, INTERVAL '2' DAY >> AS x",
+                expected = PType.bag(PType.intervalDay(2)),
+            ),
+            SuccessTestCase(
+                name = "MAX over INTERVAL DAY TO SECOND(3)",
+                query = "SELECT VALUE MAX(x) FROM << CAST(INTERVAL '1 02:03:04' DAY TO SECOND AS INTERVAL DAY(3) TO SECOND(3)) >> AS x",
+                expected = PType.bag(PType.intervalDaySecond(3, 3)),
+            ),
+            SuccessTestCase(
+                name = "MAX over INTERVAL YEAR TO MONTH",
+                query = "SELECT VALUE MAX(x) FROM << INTERVAL '1-2' YEAR TO MONTH, INTERVAL '2-3' YEAR TO MONTH >> AS x",
+                expected = PType.bag(PType.intervalYearMonth(2)),
+            ),
+            SuccessTestCase(
+                name = "MIN over INTERVAL MONTH(4)",
+                query = "SELECT VALUE MIN(x) FROM << CAST(INTERVAL '5' MONTH AS INTERVAL MONTH(4)) >> AS x",
+                expected = PType.bag(PType.intervalMonth(4)),
+            ),
+            SuccessTestCase(
                 name = "MAX over mixed types is dynamic",
                 query = "SELECT VALUE MAX(x) FROM << 1, 'a' >> AS x",
                 expected = PType.bag(PType.dynamic()),

@@ -101,6 +101,10 @@ internal val Agg_MIN__TIMESTAMP__TIMESTAMP = AggOverloadSameType("min", PType.ti
 
 internal val Agg_MIN__TIMESTAMPZ__TIMESTAMPZ = AggOverloadSameType("min", PType.timestampz(), ::AccumulatorMin)
 
+internal val Agg_MIN__INTERVAL_YM__INTERVAL_YM = AggOverloadSameType("min", PType.intervalYearMonth(2), ::AccumulatorMin)
+
+internal val Agg_MIN__INTERVAL_DT__INTERVAL_DT = AggOverloadSameType("min", PType.intervalDaySecond(2, 6), ::AccumulatorMin)
+
 internal val Agg_MIN__ANY__ANY = Aggregation.overload(
     name = "min",
     returns = PType.dynamic(),

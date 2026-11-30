@@ -219,6 +219,18 @@ class AggregateTests {
                 input = "SELECT MIN(t.v) FROM << {'v': TIMESTAMP '2021-06-01 12:30:00'}, {'v': TIMESTAMP '2020-01-01 08:15:00'} >> AS t",
                 expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.timestamp(LocalDateTime.of(2020, 1, 1, 8, 15), 6)))),
                 mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of day-time intervals",
+                input = "SELECT MIN(t.v) FROM << {'v': INTERVAL '3' DAY}, {'v': INTERVAL '1' DAY}, {'v': INTERVAL '2' DAY} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalDay(1, 2)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of year-month intervals",
+                input = "SELECT MIN(t.v) FROM << {'v': INTERVAL '2-3' YEAR TO MONTH}, {'v': INTERVAL '1-2' YEAR TO MONTH} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalYearMonth(1, 2, 2)))),
+                mode = Mode.STRICT(),
             )
         )
 
@@ -316,6 +328,18 @@ class AggregateTests {
                 name = "MAX window over dates",
                 input = "SELECT VALUE MAX(t.v) OVER (PARTITION BY t.k) FROM << {'k': 1, 'v': DATE '2020-01-01'}, {'k': 1, 'v': DATE '2021-01-01'} >> AS t",
                 expected = Datum.bagVararg(Datum.date(LocalDate.of(2021, 1, 1)), Datum.date(LocalDate.of(2021, 1, 1))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of day-time intervals",
+                input = "SELECT MAX(t.v) FROM << {'v': INTERVAL '1' DAY}, {'v': INTERVAL '3' DAY}, {'v': INTERVAL '2' DAY} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalDay(3, 2)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of year-month intervals",
+                input = "SELECT MAX(t.v) FROM << {'v': INTERVAL '1-2' YEAR TO MONTH}, {'v': INTERVAL '2-3' YEAR TO MONTH} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalYearMonth(2, 3, 2)))),
                 mode = Mode.STRICT(),
             )
         )

@@ -110,6 +110,10 @@ internal val Agg_MAX__TIMESTAMP__TIMESTAMP = AggOverloadSameType("max", PType.ti
 
 internal val Agg_MAX__TIMESTAMPZ__TIMESTAMPZ = AggOverloadSameType("max", PType.timestampz(), ::AccumulatorMax)
 
+internal val Agg_MAX__INTERVAL_YM__INTERVAL_YM = AggOverloadSameType("max", PType.intervalYearMonth(2), ::AccumulatorMax)
+
+internal val Agg_MAX__INTERVAL_DT__INTERVAL_DT = AggOverloadSameType("max", PType.intervalDaySecond(2, 6), ::AccumulatorMax)
+
 internal val Agg_MAX__ANY__ANY = Aggregation.overload(
 
     name = "max",
