@@ -99,6 +99,26 @@ internal object PErrors {
         )
     }
 
+    /**
+     * @param feature see [PError.FEATURE_NOT_SUPPORTED]
+     * @return an error representing [PError.FEATURE_NOT_SUPPORTED]
+     */
+    internal fun featureNotSupported(
+        feature: String,
+        ctx: ParserRuleContext,
+    ): PError {
+        val location = ctxToLocation(ctx)
+        return PError(
+            PError.FEATURE_NOT_SUPPORTED,
+            Severity.ERROR(),
+            PErrorKind.SYNTAX(),
+            location,
+            mapOf(
+                "FEATURE_NAME" to feature
+            )
+        )
+    }
+
     private fun ctxToLocation(ctx: ParserRuleContext): SourceLocation? {
         val start = ctx.start
         val stop = ctx.stop

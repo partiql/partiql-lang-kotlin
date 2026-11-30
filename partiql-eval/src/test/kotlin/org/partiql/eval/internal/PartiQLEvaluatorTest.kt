@@ -144,6 +144,29 @@ class PartiQLEvaluatorTest {
                 input = "CAST('hello' AS CHAR);",
                 expected = Datum.character("h", 1),
             ),
+            // ARRAY is a cast target just like LIST.
+            // See https://github.com/partiql/partiql-lang-kotlin/issues/1992
+            SuccessTestCase(
+                name = "CAST list AS ARRAY",
+                input = "CAST([1, 2] AS ARRAY);",
+                expected = Datum.array(listOf(Datum.integer(1), Datum.integer(2))),
+            ),
+            SuccessTestCase(
+                name = "CAST list AS ARRAY in strict mode",
+                input = "CAST([1, 2] AS ARRAY);",
+                expected = Datum.array(listOf(Datum.integer(1), Datum.integer(2))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "CAST bag AS ARRAY",
+                input = "CAST(<<1>> AS ARRAY);",
+                expected = Datum.array(listOf(Datum.integer(1))),
+            ),
+            SuccessTestCase(
+                name = "CAST NULL AS ARRAY",
+                input = "CAST(NULL AS ARRAY);",
+                expected = Datum.nullValue(PType.array()),
+            ),
         )
 
         @JvmStatic

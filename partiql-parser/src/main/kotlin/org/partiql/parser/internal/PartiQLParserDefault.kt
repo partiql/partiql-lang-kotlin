@@ -643,16 +643,17 @@ internal class PartiQLParserDefault : PartiQLParser {
             else -> Unit
         }
 
-        private fun isValidTypeParameterOrThrow(type: DataType, ctx: GeneratedParser.TypeContext) = when (type.code()) {
-            DataType.STRUCT -> {
-                if (type.fields != null) throw error(ctx, "using parameterized struct as type parameter is not supported")
-                else Unit
+        // Parameterized STRUCT and ARRAY types are not supported as a CAST target or in an IS predicate yet.
+        // Report this as a syntax error rather than throwing, which would surface as an INTERNAL_ERROR.
+        private fun isValidTypeParameterOrReport(type: DataType, ctx: GeneratedParser.TypeContext) {
+            val feature = when (type.code()) {
+                DataType.STRUCT -> if (type.fields != null) "parameterized STRUCT as type parameter" else null
+                DataType.ARRAY -> if (type.elementType != null) "parameterized ARRAY as type parameter" else null
+                else -> null
             }
-            DataType.ARRAY -> {
-                if (type.elementType != null) throw error(ctx, "using parameterized array as type parameter is not supported")
-                else Unit
+            if (feature != null) {
+                listener.report(PErrors.featureNotSupported(feature, ctx))
             }
-            else -> Unit
         }
 
         override fun visitColumnConstraintDef(ctx: GeneratedParser.ColumnConstraintDefContext) = translate(ctx) {
@@ -1670,7 +1671,7 @@ internal class PartiQLParserDefault : PartiQLParser {
         override fun visitPredicateIs(ctx: GeneratedParser.PredicateIsContext) = translate(ctx) {
             val value = visitAs<Expr>(ctx.lhs)
             val type = visitAs<DataType>(ctx.type())
-                .also { isValidTypeParameterOrThrow(it, ctx.type()) }
+                .also { isValidTypeParameterOrReport(it, ctx.type()) }
             val not = ctx.NOT() != null
             exprIsType(value, type, not)
         }
@@ -1842,7 +1843,7 @@ internal class PartiQLParserDefault : PartiQLParser {
         override fun visitCast(ctx: GeneratedParser.CastContext) = translate(ctx) {
             val expr = visitExpr(ctx.expr())
             val type = visitAs<DataType>(ctx.type())
-                .also { isValidTypeParameterOrThrow(it, ctx.type()) }
+                .also { isValidTypeParameterOrReport(it, ctx.type()) }
             exprCast(expr, type)
         }
 
