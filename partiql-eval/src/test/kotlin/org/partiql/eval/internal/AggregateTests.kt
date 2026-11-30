@@ -4,8 +4,11 @@ import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.partiql.eval.Mode
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field
+import java.time.LocalDate
+import java.time.LocalDateTime
 
 class AggregateTests {
 
@@ -173,6 +176,62 @@ class AggregateTests {
                     Datum.struct(Field.of("_1", Datum.integer(1)))
                 )
             ),
+            SuccessTestCase(
+                name = "MIN of strings",
+                input = "SELECT MIN(t.v) FROM << {'v': 'b'}, {'v': 'a'}, {'v': 'c'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.string("a")))),
+            ),
+            SuccessTestCase(
+                name = "MIN of CHAR(3)",
+                input = "SELECT MIN(CAST(t.v AS CHAR(3))) FROM << {'v': 'b'}, {'v': 'a'}, {'v': 'c'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.character("a", 3)))),
+            ),
+            SuccessTestCase(
+                name = "MIN of dates",
+                input = "SELECT MIN(t.v) FROM << {'v': DATE '2021-01-01'}, {'v': DATE '2020-01-01'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.date(LocalDate.of(2020, 1, 1))))),
+            ),
+            SuccessTestCase(
+                name = "MIN of timestamps",
+                input = "SELECT MIN(t.v) FROM << {'v': TIMESTAMP '2021-06-01 12:30:00'}, {'v': TIMESTAMP '2020-01-01 08:15:00'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.timestamp(LocalDateTime.of(2020, 1, 1, 8, 15), 6)))),
+            ),
+            SuccessTestCase(
+                name = "MIN of strings (strict)",
+                input = "SELECT MIN(t.v) FROM << {'v': 'b'}, {'v': 'a'}, {'v': 'c'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.string("a")))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of CHAR(3) (strict)",
+                input = "SELECT MIN(CAST(t.v AS CHAR(3))) FROM << {'v': 'b'}, {'v': 'a'}, {'v': 'c'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.character("a", 3)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of dates (strict)",
+                input = "SELECT MIN(t.v) FROM << {'v': DATE '2021-01-01'}, {'v': DATE '2020-01-01'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.date(LocalDate.of(2020, 1, 1))))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of timestamps (strict)",
+                input = "SELECT MIN(t.v) FROM << {'v': TIMESTAMP '2021-06-01 12:30:00'}, {'v': TIMESTAMP '2020-01-01 08:15:00'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.timestamp(LocalDateTime.of(2020, 1, 1, 8, 15), 6)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of day-time intervals",
+                input = "SELECT MIN(t.v) FROM << {'v': INTERVAL '3' DAY}, {'v': INTERVAL '1' DAY}, {'v': INTERVAL '2' DAY} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalDay(1, 2)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MIN of year-month intervals",
+                input = "SELECT MIN(t.v) FROM << {'v': INTERVAL '2-3' YEAR TO MONTH}, {'v': INTERVAL '1-2' YEAR TO MONTH} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalYearMonth(1, 2, 2)))),
+                mode = Mode.STRICT(),
+            )
         )
 
         @JvmStatic
@@ -198,6 +257,91 @@ class AggregateTests {
                     Datum.struct(Field.of("_1", Datum.integer(3)))
                 )
             ),
+            SuccessTestCase(
+                name = "MAX of strings",
+                input = "SELECT MAX(t.v) FROM << {'v': 'a'}, {'v': 'c'}, {'v': 'b'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.string("c")))),
+            ),
+            SuccessTestCase(
+                name = "MAX of VARCHAR(5)",
+                input = "SELECT MAX(CAST(t.v AS VARCHAR(5))) FROM << {'v': 'a'}, {'v': 'c'}, {'v': 'b'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.varchar("c", 5)))),
+            ),
+            SuccessTestCase(
+                name = "MAX of timestamps",
+                input = "SELECT MAX(t.v) FROM << {'v': TIMESTAMP '2020-01-01 00:00:00'}, {'v': TIMESTAMP '2021-06-01 12:30:00'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.timestamp(LocalDateTime.of(2021, 6, 1, 12, 30), 6)))),
+            ),
+            SuccessTestCase(
+                name = "MAX of dates",
+                input = "SELECT MAX(t.v) FROM << {'v': DATE '2020-01-01'}, {'v': DATE '2021-01-01'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.date(LocalDate.of(2021, 1, 1))))),
+            ),
+            SuccessTestCase(
+                name = "MAX of booleans",
+                input = "SELECT MAX(t.v) FROM << {'v': false}, {'v': true} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.bool(true)))),
+            ),
+            SuccessTestCase(
+                name = "MAX of strings (strict)",
+                input = "SELECT MAX(t.v) FROM << {'v': 'a'}, {'v': 'c'}, {'v': 'b'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.string("c")))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of VARCHAR(5) (strict)",
+                input = "SELECT MAX(CAST(t.v AS VARCHAR(5))) FROM << {'v': 'a'}, {'v': 'c'}, {'v': 'b'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.varchar("c", 5)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of timestamps (strict)",
+                input = "SELECT MAX(t.v) FROM << {'v': TIMESTAMP '2020-01-01 00:00:00'}, {'v': TIMESTAMP '2021-06-01 12:30:00'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.timestamp(LocalDateTime.of(2021, 6, 1, 12, 30), 6)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of dates (strict)",
+                input = "SELECT MAX(t.v) FROM << {'v': DATE '2020-01-01'}, {'v': DATE '2021-01-01'} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.date(LocalDate.of(2021, 1, 1))))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of booleans (strict)",
+                input = "SELECT MAX(t.v) FROM << {'v': false}, {'v': true} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.bool(true)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of dates grouped",
+                input = "SELECT t.k AS k, MAX(t.v) AS m FROM << {'k': 1, 'v': DATE '2020-01-01'}, {'k': 1, 'v': DATE '2021-01-01'}, {'k': 2, 'v': DATE '2019-01-01'} >> AS t GROUP BY t.k",
+                expected = Datum.bagVararg(Datum.struct(Field.of("k", Datum.integer(1)), Field.of("m", Datum.date(LocalDate.of(2021, 1, 1)))), Datum.struct(Field.of("k", Datum.integer(2)), Field.of("m", Datum.date(LocalDate.of(2019, 1, 1))))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of all-NULL dates",
+                input = "SELECT MAX(t.v) FROM << {'v': CAST(NULL AS DATE)}, {'v': CAST(NULL AS DATE)} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.nullValue()))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX window over dates",
+                input = "SELECT VALUE MAX(t.v) OVER (PARTITION BY t.k) FROM << {'k': 1, 'v': DATE '2020-01-01'}, {'k': 1, 'v': DATE '2021-01-01'} >> AS t",
+                expected = Datum.bagVararg(Datum.date(LocalDate.of(2021, 1, 1)), Datum.date(LocalDate.of(2021, 1, 1))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of day-time intervals",
+                input = "SELECT MAX(t.v) FROM << {'v': INTERVAL '1' DAY}, {'v': INTERVAL '3' DAY}, {'v': INTERVAL '2' DAY} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalDay(3, 2)))),
+                mode = Mode.STRICT(),
+            ),
+            SuccessTestCase(
+                name = "MAX of year-month intervals",
+                input = "SELECT MAX(t.v) FROM << {'v': INTERVAL '1-2' YEAR TO MONTH}, {'v': INTERVAL '2-3' YEAR TO MONTH} >> AS t",
+                expected = Datum.bagVararg(Datum.struct(Field.of("_1", Datum.intervalYearMonth(2, 3, 2)))),
+                mode = Mode.STRICT(),
+            )
         )
 
         @JvmStatic
