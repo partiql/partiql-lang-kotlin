@@ -113,12 +113,6 @@ class DatumIonReader(
             IonType.BOOL -> Datum.bool(reader.booleanValue())
             IonType.INT -> {
                 val d = reader.bigIntegerValue().toBigDecimal()
-                if (d.scale() != 0) {
-                    Datum.decimal(d, d.precision(), d.scale())
-                }
-                if (d.precision() > 38) {
-                    Datum.decimal(d, 38, d.scale())
-                }
                 try {
                     Datum.integer(d.intValueExact())
                 } catch (e: ArithmeticException) {
@@ -128,7 +122,9 @@ class DatumIonReader(
             IonType.FLOAT -> Datum.doublePrecision(reader.doubleValue())
             IonType.DECIMAL -> {
                 val d = reader.bigDecimalValue()
-                Datum.decimal(d, d.precision(), d.scale())
+                val scale = maxOf(d.scale(), 0)
+                val precision = maxOf(maxOf(d.precision() - d.scale(), 0) + scale, 1)
+                Datum.decimal(d, precision, scale)
             }
             IonType.TIMESTAMP -> {
                 val ts = reader.timestampValue()

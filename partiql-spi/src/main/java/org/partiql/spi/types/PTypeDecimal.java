@@ -11,6 +11,20 @@ class PTypeDecimal extends PType {
 
     PTypeDecimal(int code, int precision, int scale) {
         super(code);
+        // SQL:2023 Part 2 (Foundation):
+        // - 4.5: precision P is a positive integer and scale S is a non-negative integer.
+        // - 6.1 Syntax Rule 23: <precision> shall be greater than 0.
+        // - 6.1 Syntax Rule 25: <scale> shall not be greater than <precision>.
+        if (precision < 1) {
+            throw new IllegalArgumentException(
+                name() + " precision (" + precision + ") must be greater than 0."
+            );
+        }
+        if (scale < 0 || scale > precision) {
+            throw new IllegalArgumentException(
+                name() + " scale (" + scale + ") must be between 0 and precision (" + precision + "), inclusive."
+            );
+        }
         _precision = precision;
         _scale = scale;
     }
