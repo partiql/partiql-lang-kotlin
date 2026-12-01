@@ -376,6 +376,26 @@ class SqlDialectTest {
                 )
             ),
             expect(
+                "-(-1)",
+                exprOperator(symbol = "-", lhs = null, rhs = exprLit(intNum(-1)))
+            ),
+            expect(
+                "-(-1.5)",
+                exprOperator(
+                    symbol = "-",
+                    lhs = null,
+                    rhs = exprLit(exactNum(BigDecimal.valueOf(-1.5)))
+                )
+            ),
+            expect(
+                "-(-1.0e0)",
+                exprOperator(symbol = "-", lhs = null, rhs = exprLit(approxNum("-1.0e0")))
+            ),
+            expect(
+                "+-1",
+                exprOperator(symbol = "+", lhs = null, rhs = exprLit(intNum(-1)))
+            ),
+            expect(
                 "+(-(+NULL))",
                 exprOperator(
                     symbol = "+",
