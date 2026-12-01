@@ -1,5 +1,5 @@
 kind: Added
-body: '**EXPERIMENTAL**: Added two error codes for JSON text: `PError.INVALID_JSON_TEXT` (30), for text that is not valid JSON or repeats a key when unique keys are asked for, which gives `MISSING` in permissive mode; and `PError.JSON_LIMIT_EXCEEDED` (31), for JSON text over one of the parser''s limits, an error in both modes. `partiql-spi` now depends on `com.fasterxml.jackson.core:jackson-core` 2.17.3, for the JSON text parser that `JSON(...)` will use. No operator uses it yet.'
+body: '**EXPERIMENTAL**: Added `PError.INVALID_JSON_TEXT` and `PError.JSON_LIMIT_EXCEEDED`, for the JSON text parser. `partiql-spi` now depends on `jackson-core` 2.17.3.'
 time: 2026-12-01T12:28:20.760987-08:00
 custom:
     Author: XuechunHHH
