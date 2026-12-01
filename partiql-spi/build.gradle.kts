@@ -22,6 +22,7 @@ plugins {
 dependencies {
     api(Deps.ionElement)
     implementation(Deps.kotlinxCollections)
+    implementation(Deps.jacksonCore)
     testImplementation(Deps.kasechange)
     testImplementation(Deps.snapshotTest)
     testImplementation(Deps.slf4j)

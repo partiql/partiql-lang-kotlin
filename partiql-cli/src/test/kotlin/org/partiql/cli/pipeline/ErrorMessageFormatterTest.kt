@@ -104,4 +104,27 @@ class ErrorMessageFormatterTest {
             assertEquals(expected, ErrorMessageFormatter.message(error))
         }
     }
+
+    @Test
+    fun `formats invalid JSON text`() {
+        listOf(
+            mapOf("REASON" to "there is more text after the value", "OFFSET" to 2L) to "e: [runtime] Invalid JSON text at offset 2: there is more text after the value.",
+            mapOf("REASON" to "unexpected end of input") to "e: [runtime] Invalid JSON text: unexpected end of input.",
+            emptyMap<String, Any>() to "e: [runtime] Invalid JSON text.",
+        ).forEach { (properties, expected) ->
+            val error = PError(PError.INVALID_JSON_TEXT, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties)
+            assertEquals(expected, ErrorMessageFormatter.message(error))
+        }
+    }
+
+    @Test
+    fun `formats an exceeded JSON limit`() {
+        listOf(
+            mapOf("LIMIT" to "nesting depth", "MAX" to 255L) to "e: [runtime] JSON text exceeds the nesting depth limit of 255.",
+            mapOf("LIMIT" to "number length") to "e: [runtime] JSON text exceeds the number length limit.",
+        ).forEach { (properties, expected) ->
+            val error = PError(PError.JSON_LIMIT_EXCEEDED, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties)
+            assertEquals(expected, ErrorMessageFormatter.message(error))
+        }
+    }
 }
