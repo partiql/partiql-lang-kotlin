@@ -83,11 +83,12 @@ internal object PErrors {
         location: SourceLocation?,
         fnId: Identifier?,
         argTypes: List<PType?>?,
-        candidates: List<FnOverload?>?
+        candidates: List<FnOverload?>?,
+        severity: Severity = Severity.WARNING(),
     ): PError {
         return PError(
             PError.FUNCTION_TYPE_MISMATCH,
-            Severity.WARNING(),
+            severity,
             PErrorKind.SEMANTIC(),
             location,
             mapOf(

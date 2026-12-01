@@ -34,6 +34,7 @@ import org.partiql.ast.expr.ExprError
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonParse
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -274,6 +275,19 @@ public object Ast {
     @JvmOverloads
     public fun exprSubstring(value: Expr, start: Expr? = null, length: Expr? = null): ExprSubstring {
         return ExprSubstring(value, start, length)
+    }
+
+    /**
+     * @param value the expression that gives the JSON text
+     * @param uniqueKeys true for `WITH UNIQUE KEYS`
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
+    @Suppress("DEPRECATION")
+    @JvmStatic
+    @JvmOverloads
+    public fun exprJsonParse(value: Expr, uniqueKeys: Boolean = false): ExprJsonParse {
+        return ExprJsonParse(value, uniqueKeys)
     }
 
     @JvmStatic

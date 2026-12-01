@@ -889,6 +889,7 @@ exprPrimary
     | extract                    # ExprPrimaryBase
     | dateFunction               # ExprPrimaryBase
     | trimFunction               # ExprPrimaryBase
+    | jsonParse                  # ExprPrimaryBase
     | functionCall               # ExprPrimaryBase
     | exprPrimary pathStep+      # ExprPrimaryPath
     | exprGraphMatchMany         # ExprPrimaryBase
@@ -1110,6 +1111,13 @@ extract
 trimFunction
     : func=TRIM PAREN_LEFT ( mod=IDENTIFIER? sub=expr? FROM )? target=expr PAREN_RIGHT;
 
+/**
+ * JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]]), SQL:2023's <JSON parse> (Subclause 6.40), as the JSON type
+ * RFC (partiql/partiql-lang#107) specifies it. It comes before functionCall in exprPrimary, so JSON(x) is this form.
+ */
+jsonParse
+    : JSON PAREN_LEFT expr ( FORMAT JSON )? ( uniqueness=( WITH | WITHOUT ) UNIQUE KEYS? )? PAREN_RIGHT;
+
 dateFunction
     : func=(DATE_ADD|DATE_DIFF) PAREN_LEFT dt=extractField COMMA expr COMMA expr PAREN_RIGHT;
 
@@ -1183,11 +1191,12 @@ nonReserved
     | DATETIME_INTERVAL_CODE | DATETIME_INTERVAL_PRECISION | DEFINED
     | DEFINER | DEGREE | DENSE_RANK | DERIVED | DISPATCH
     | EVERY | EXTRACT
-    | FINAL | FORTRAN
+    | FINAL | FORMAT | FORTRAN
     | G | GENERATED | GRANTED
     | HIERARCHY
     | IGNORE | IMPLEMENTATION | INSENSITIVE | INSTANCE | INSTANTIABLE | INVOKER
-    | K | KEY_MEMBER | KEY_TYPE
+    | JSON
+    | K | KEY_MEMBER | KEY_TYPE | KEYS
     | LENGTH | LOWER
     | M | MAX | MIN | MESSAGE_LENGTH | MESSAGE_OCTET_LENGTH | MESSAGE_TEXT
     | MOD | MORE | MUMPS

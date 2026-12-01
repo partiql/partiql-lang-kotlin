@@ -235,6 +235,17 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          * Reports the [problem]]
          * @return an error node
          */
+        /**
+         * A call that matches no overload is a warning, so the query still plans and gives MISSING or an error at
+         * runtime. `JSON(...)` with an argument whose type is known and isn't a string is a compile error instead, as
+         * the JSON type RFC (partiql/partiql-lang#107, "Parsing JSON text") says.
+         */
+        fun mismatchSeverity(id: Identifier): Severity {
+            val name = id.getIdentifier().getText()
+            val isJsonParse = !id.hasQualifier() && (name == FunctionUtils.OP_JSON || name == FunctionUtils.OP_JSON_UNIQUE_KEYS)
+            return if (isJsonParse) Severity.ERROR() else Severity.WARNING()
+        }
+
         fun errorRexAndReport(listener: PErrorListener, problem: PError): Rex {
             return errorRexAndReport(listener, problem, PType.dynamic())
         }
@@ -1447,7 +1458,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                 )
                 is ScalarRoutineResolution.TypeMismatch -> errorRexAndReport(
                     _listener,
-                    PErrors.functionTypeMismatch(null, node.identifier, argTypes, resolution.candidates),
+                    PErrors.functionTypeMismatch(null, node.identifier, argTypes, resolution.candidates, mismatchSeverity(node.identifier)),
                 )
                 is ScalarRoutineResolution.Ambiguous -> errorRexAndReport(
                     _listener,

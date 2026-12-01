@@ -74,6 +74,7 @@ import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonParse
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -728,6 +729,22 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         t = visitExprWrapped(node.lhs, t)
         t = t concat " IN "
         t = visitExprWrapped(node.rhs, t)
+        t = t concat ")"
+        return t
+    }
+
+    /**
+     * `JSON(value)`, or `JSON(value WITH UNIQUE KEYS)`. `FORMAT JSON` is the default and only format, so it is not
+     * printed.
+     */
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonParse(node: ExprJsonParse, tail: SqlBlock): SqlBlock {
+        var t = tail
+        t = t concat "JSON("
+        t = visitExprWrapped(node.value, t)
+        if (node.isUniqueKeys) {
+            t = t concat " WITH UNIQUE KEYS"
+        }
         t = t concat ")"
         return t
     }

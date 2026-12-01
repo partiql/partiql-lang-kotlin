@@ -112,6 +112,10 @@ class AstNodeTest {
     fun exprTrim() = assertNullSafe(Ast.exprTrim(lit(), chars = null, trimSpec = null))
 
     @Test
+    @Suppress("DEPRECATION")
+    fun exprJsonParse() = assertNullSafe(Ast.exprJsonParse(lit(), uniqueKeys = true))
+
+    @Test
     fun exprWindow() = assertNullSafe(
         @Suppress("DEPRECATION")
         Ast.exprWindow(WindowFunction.LEAD(), lit(), offset = null, defaultValue = null, over = Ast.exprWindowOver(emptyList(), emptyList())),
@@ -384,6 +388,7 @@ class AstNodeTest {
             "org.partiql.ast.expr.ExprExtract",
             "org.partiql.ast.expr.ExprInCollection",
             "org.partiql.ast.expr.ExprIsType",
+            "org.partiql.ast.expr.ExprJsonParse",
             "org.partiql.ast.expr.ExprLike",
             "org.partiql.ast.expr.ExprLit",
             "org.partiql.ast.expr.ExprMap",

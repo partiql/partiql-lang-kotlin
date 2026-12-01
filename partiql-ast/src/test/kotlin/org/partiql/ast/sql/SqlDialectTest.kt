@@ -33,6 +33,7 @@ import org.partiql.ast.Ast.exprCoalesce
 import org.partiql.ast.Ast.exprExtract
 import org.partiql.ast.Ast.exprInCollection
 import org.partiql.ast.Ast.exprIsType
+import org.partiql.ast.Ast.exprJsonParse
 import org.partiql.ast.Ast.exprLike
 import org.partiql.ast.Ast.exprLit
 import org.partiql.ast.Ast.exprMap
@@ -1221,6 +1222,21 @@ class SqlDialectTest {
                     lhs = v("x"),
                     rhs = v("y")
                 )
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON(x)",
+                exprJsonParse(value = v("x"), uniqueKeys = false)
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON(x WITH UNIQUE KEYS)",
+                exprJsonParse(value = v("x"), uniqueKeys = true)
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON('{\"a\": 1}')",
+                exprJsonParse(value = exprLit(string("{\"a\": 1}")), uniqueKeys = false)
             ),
             expect(
                 "TRIM(x)",

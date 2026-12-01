@@ -62,6 +62,7 @@ import org.partiql.ast.Ast.exprError
 import org.partiql.ast.Ast.exprExtract
 import org.partiql.ast.Ast.exprInCollection
 import org.partiql.ast.Ast.exprIsType
+import org.partiql.ast.Ast.exprJsonParse
 import org.partiql.ast.Ast.exprLike
 import org.partiql.ast.Ast.exprLit
 import org.partiql.ast.Ast.exprMatch
@@ -1992,6 +1993,16 @@ internal class PartiQLParserDefault : PartiQLParser {
             }
             val source = visitExpr(ctx.expr())
             exprExtract(field, source)
+        }
+
+        /**
+         * `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`. `FORMAT JSON` is the default and only format, so it
+         * is not kept.
+         */
+        @Suppress("DEPRECATION")
+        override fun visitJsonParse(ctx: GeneratedParser.JsonParseContext) = translate(ctx) {
+            val uniqueKeys = ctx.uniqueness?.type == GeneratedParser.WITH
+            exprJsonParse(visitExpr(ctx.expr()), uniqueKeys)
         }
 
         override fun visitTrimFunction(ctx: GeneratedParser.TrimFunctionContext) = translate(ctx) {
