@@ -20,6 +20,7 @@ import org.partiql.spi.catalog.Identifier
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.Severity
+import org.partiql.spi.types.PType
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
@@ -137,5 +138,24 @@ class ErrorMessageFormatterTest {
             val error = PError(PError.JSON_DUPLICATE_KEY, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties)
             assertEquals(expected, ErrorMessageFormatter.message(error))
         }
+    }
+
+    @Test
+    fun `lists expected string types without their default length`() {
+        val error = PError(
+            PError.TYPE_UNEXPECTED,
+            Severity.ERROR(),
+            PErrorKind.SEMANTIC(),
+            null,
+            mapOf(
+                "EXPECTED_TYPES" to listOf(PType.character(), PType.varchar(), PType.clob(), PType.string(), PType.numeric(38, 0)),
+                "ACTUAL_TYPE" to PType.integer(),
+            ),
+        )
+
+        assertEquals(
+            "e: [semantic] Type mismatch. Expected types: [CHAR, VARCHAR, CLOB, STRING, NUMERIC(38, 0)]. Received: INTEGER.",
+            ErrorMessageFormatter.message(error),
+        )
     }
 }

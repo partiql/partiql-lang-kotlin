@@ -223,6 +223,13 @@ object ErrorMessageFormatter {
         return "Not implemented.$featureStr"
     }
 
+    // A list of accepted types holds a string or binary type at its default length, which isn't a limit, so the
+    // message shows only the type's name: CHAR, not CHAR(1).
+    private fun PType.withoutLength(): String = when (code()) {
+        PType.CHAR, PType.VARCHAR, PType.CLOB, PType.BLOB -> name()
+        else -> toString()
+    }
+
     /**
      * @see PError.TYPE_UNEXPECTED
      */
@@ -231,7 +238,7 @@ object ErrorMessageFormatter {
         val actualType = error.getOrNull("ACTUAL_TYPE", PType::class.java)
         val expectedTypesStr = when (expectedTypes.isNullOrEmpty()) {
             true -> ""
-            false -> " Expected types: $expectedTypes."
+            false -> " Expected types: ${expectedTypes.map { it.withoutLength() }}."
         }
         val actualTypeStr = prepare(actualType.toString(), " Received: ", ".")
         return "Type mismatch.$expectedTypesStr$actualTypeStr"
