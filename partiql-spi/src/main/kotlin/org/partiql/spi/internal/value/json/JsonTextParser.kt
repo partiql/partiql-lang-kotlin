@@ -38,7 +38,12 @@ import java.math.BigInteger
  *   key in any object.
  * - **Limits.** All five limits, the `MAX_` constants, are the reader's own checks, so they are the same whichever
  *   Jackson version a host loads. The whole-text limit, which Jackson doesn't have, is checked before Jackson reads
- *   the text. Jackson's own limits are larger, so they only act as a backstop.
+ *   the text. Jackson's own limits are the same or larger, so they only act as a backstop; when one of them
+ *   fires first, the error still names this parser's limit and value.
+ *
+ * **Memory.** The item is built in full, as a tree of [Datum]s, and takes roughly 28 bytes of heap per character of
+ * text: about 550 MB for a text at [MAX_TEXT_LENGTH]. `JSON(...)` parses once per row, so a query over many large
+ * texts multiplies that.
  */
 internal object JsonTextParser {
 
@@ -82,7 +87,7 @@ internal object JsonTextParser {
     @JvmStatic
     fun parse(text: String, uniqueKeys: Boolean): Datum {
         if (text.length > MAX_TEXT_LENGTH) {
-            throw PErrors.jsonLimitExceededException("text length", MAX_TEXT_LENGTH.toLong())
+            throw limit("text length", MAX_TEXT_LENGTH)
         }
         try {
             factory.createParser(text).use { parser -> return Reader(parser, uniqueKeys).read() }
@@ -91,44 +96,64 @@ internal object JsonTextParser {
         } catch (e: JsonProcessingException) {
             // Jackson's StreamConstraintsException (2.15 and later) is the only other JsonProcessingException
             // a parser raises. It isn't named here, so an older jackson-core on a host's classpath still loads.
-            throw PErrors.jsonLimitExceededException(jacksonLimitName(e.originalMessage), null)
+            throw jacksonLimit(e.originalMessage)
         }
     }
 
     /**
-     * Turns one of Jackson's parse error messages into a reason for a PartiQL user. Jackson's messages end with advice
-     * about its own settings, such as "enable `JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS` to allow", or with where its
-     * source starts. Neither means anything to a user, so both are cut, and the rest of the message is kept.
+     * The reasons an [PError.INVALID_JSON_TEXT] can give. They are this parser's own words: Jackson's messages are not
+     * passed through, because PLK doesn't control them and they mention Jackson's own settings.
      */
-    internal fun reason(message: String): String {
-        var m = message
-        if (m.contains(COMMENT_HINT)) {
-            m = m.substring(0, m.indexOf(COMMENT_HINT)) + ": comments are not allowed in JSON text"
-        }
-        for (hint in JACKSON_HINTS) {
-            val i = m.indexOf(hint)
-            if (i >= 0) m = m.substring(0, i)
-        }
-        // Jackson leaves out the separator in some messages, such as "Unexpected end-of-inputNo digit following sign".
-        m = END_OF_INPUT_RUN_ON.replace(m, "Unexpected end-of-input: ")
-        return m.trimEnd(' ', ':', '.')
+    internal object Reasons {
+        const val NOT_JSON = "not valid JSON text"
+        const val ENDS_EARLY = "the text ends before a value is complete"
+        const val MORE_TEXT = "there is more text after the value"
+        const val UNEXPECTED_CHARACTER = "an unexpected character"
+        const val KEY_NOT_A_STRING = "a key must be a string in double quotes"
+        const val INVALID_NUMBER = "an invalid number"
+        const val INVALID_ESCAPE = "an invalid escape in a string"
+        const val CONTROL_CHARACTER = "a control character in a string must be escaped"
+        const val COMMENT = "comments are not allowed in JSON text"
+        const val REPEATED_KEY = "a key is repeated, and unique keys were asked for"
+
+        val ALL = setOf(
+            NOT_JSON, ENDS_EARLY, MORE_TEXT, UNEXPECTED_CHARACTER, KEY_NOT_A_STRING, INVALID_NUMBER, INVALID_ESCAPE,
+            CONTROL_CHARACTER, COMMENT, REPEATED_KEY,
+        )
     }
 
-    private const val COMMENT_HINT = ": maybe a (non-standard) comment?"
-
-    private val JACKSON_HINTS = listOf(": enable `", " (start marker at [Source:")
-
-    private val END_OF_INPUT_RUN_ON = Regex("^Unexpected end-of-input(?=[A-Za-z])")
-
-    /** The name of the Jackson limit in one of its StreamConstraintsException messages. */
-    private fun jacksonLimitName(message: String): String = when {
-        message.startsWith("Document nesting depth") -> "nesting depth"
-        message.startsWith("Number value length") -> "number length"
-        message.startsWith("String value length") -> "string length"
-        message.startsWith("Name length") -> "key length"
-        message.startsWith("Document length") -> "text length"
-        else -> "parser"
+    /**
+     * Picks one of [Reasons] for one of Jackson's parse errors. Jackson's exceptions carry no code, so the reason is
+     * chosen from the start of its message. Anything not recognized here is [Reasons.NOT_JSON].
+     */
+    internal fun reason(message: String): String = when {
+        message.startsWith("Unexpected end-of-input") -> Reasons.ENDS_EARLY
+        "maybe a (non-standard) comment" in message -> Reasons.COMMENT
+        "was expecting double-quote to start field name" in message -> Reasons.KEY_NOT_A_STRING
+        message.startsWith("Illegal unquoted character") -> Reasons.CONTROL_CHARACTER
+        message.startsWith("Unrecognized character escape") -> Reasons.INVALID_ESCAPE
+        message.startsWith("Invalid numeric value") || "in numeric value" in message ||
+            message.startsWith("Non-standard token") -> Reasons.INVALID_NUMBER
+        message.startsWith("Unexpected character") || message.startsWith("Unrecognized token") ||
+            message.startsWith("Unexpected close marker") -> Reasons.UNEXPECTED_CHARACTER
+        else -> Reasons.NOT_JSON
     }
+
+    /**
+     * Turns one of Jackson's StreamConstraintsException messages into this parser's limit, by name. Jackson's number
+     * and key limits are the same as this parser's, so Jackson's check fires first for those two. Reporting this
+     * parser's name and value keeps the error the same whichever Jackson version a host loads.
+     */
+    private fun jacksonLimit(message: String): PRuntimeException = when {
+        message.startsWith("Document nesting depth") -> limit("nesting depth", MAX_DEPTH)
+        message.startsWith("Number value length") -> limit("number length", MAX_NUMBER_LENGTH)
+        message.startsWith("String value length") -> limit("string length", MAX_STRING_LENGTH)
+        message.startsWith("Name length") -> limit("key length", MAX_KEY_LENGTH)
+        message.startsWith("Document length") -> limit("text length", MAX_TEXT_LENGTH)
+        else -> PErrors.jsonLimitExceededException("parser", null)
+    }
+
+    private fun limit(name: String, max: Int): PRuntimeException = PErrors.jsonLimitExceededException(name, max.toLong())
 
     /** An array or an object that is open while the parse reads its contents. */
     private class Container(val isObject: Boolean, uniqueKeys: Boolean) {
@@ -152,11 +177,11 @@ internal object JsonTextParser {
         fun read(): Datum {
             var result: Datum? = null
             while (result == null) {
-                val token = next() ?: throw invalid("the text ends before a value is complete")
+                val token = next() ?: throw invalid(Reasons.ENDS_EARLY)
                 val value = when (token) {
                     JsonToken.START_ARRAY, JsonToken.START_OBJECT -> {
                         if (stack.size >= MAX_DEPTH) {
-                            throw PErrors.jsonLimitExceededException("nesting depth", MAX_DEPTH.toLong())
+                            throw limit("nesting depth", MAX_DEPTH)
                         }
                         stack.add(Container(token == JsonToken.START_OBJECT, uniqueKeys))
                         null
@@ -165,12 +190,12 @@ internal object JsonTextParser {
                     JsonToken.FIELD_NAME -> {
                         val key = parser.currentName
                         if (key.length > MAX_KEY_LENGTH) {
-                            throw PErrors.jsonLimitExceededException("key length", MAX_KEY_LENGTH.toLong())
+                            throw limit("key length", MAX_KEY_LENGTH)
                         }
                         checkSurrogates(key)
                         val container = stack[stack.size - 1]
                         if (container.keys != null && !container.keys.add(key)) {
-                            throw invalid("the key \"${preview(key)}\" is repeated, and unique keys were asked for")
+                            throw invalid(Reasons.REPEATED_KEY)
                         }
                         container.key = key
                         null
@@ -191,7 +216,7 @@ internal object JsonTextParser {
                 }
             }
             if (next() != null) {
-                throw invalid("there is more text after the value")
+                throw invalid(Reasons.MORE_TEXT)
             }
             return result
         }
@@ -208,7 +233,7 @@ internal object JsonTextParser {
             JsonToken.VALUE_STRING -> {
                 val s = parser.text
                 if (s.length > MAX_STRING_LENGTH) {
-                    throw PErrors.jsonLimitExceededException("string length", MAX_STRING_LENGTH.toLong())
+                    throw limit("string length", MAX_STRING_LENGTH)
                 }
                 checkSurrogates(s)
                 Datum.jsonScalar(Datum.string(s))
@@ -217,7 +242,7 @@ internal object JsonTextParser {
             JsonToken.VALUE_TRUE -> Datum.jsonScalar(Datum.bool(true))
             JsonToken.VALUE_FALSE -> Datum.jsonScalar(Datum.bool(false))
             JsonToken.VALUE_NULL -> Datum.jsonNull()
-            else -> throw invalid("unexpected token $token")
+            else -> throw invalid(Reasons.NOT_JSON)
         }
 
         /**
@@ -227,7 +252,7 @@ internal object JsonTextParser {
          */
         private fun number(text: String): Datum {
             if (text.length > MAX_NUMBER_LENGTH) {
-                throw PErrors.jsonLimitExceededException("number length", MAX_NUMBER_LENGTH.toLong())
+                throw limit("number length", MAX_NUMBER_LENGTH)
             }
             if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
                 val d = text.toDouble()
@@ -268,7 +293,5 @@ internal object JsonTextParser {
         }
 
         private fun invalid(reason: String) = PErrors.invalidJsonTextException(reason, parser.tokenLocation?.charOffset)
-
-        private fun preview(key: String): String = if (key.length <= 40) key else key.substring(0, 40) + "..."
     }
 }

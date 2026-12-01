@@ -122,31 +122,41 @@ class JsonTextParserTest {
         assertCode(PError.INVALID_JSON_TEXT, error(text))
     }
 
-    // Jackson's messages end with advice about its own settings, or with where its source starts. A reason keeps the
-    // rest of the message, and none of that.
+    // Every reason is one of the parser's own, never Jackson's message.
     @ParameterizedTest
     @ValueSource(
         strings = [
             "NaN", "[Infinity]", "/* c */ 1", "[1] // c", "{\"a\": 1", "[1", "\"abc", "{'a': 1}", "{a: 1}",
             "[\"a\u0001b\"]", "01", "[1,]", "\"\\x\"", "tru", "[1 2]", "{\"a\" 1}", "-", "1.", ".5", "1e", "+1",
-            "\uFEFF[1]", "abc", "[1] x",
+            "\uFEFF[1]", "abc", "[1] x", "[}", "", "1 2",
         ]
     )
-    fun aReasonHasNoJacksonSettingsOrSourceMarkers(text: String) {
-        val reason = error(text).getOrNull("REASON", String::class.java)!!
-        listOf("enable `", "Feature", "[Source", "REDACTED", "maybe a (non-standard)").forEach {
-            assert(it !in reason) { "\"$it\" in the reason for $text: $reason" }
-        }
-        assert(reason.isNotBlank() && !reason.endsWith(":")) { "reason for $text: \"$reason\"" }
+    fun everyReasonIsTheParsersOwn(text: String) {
+        val reason = error(text).getOrNull("REASON", String::class.java)
+        assert(reason in JsonTextParser.Reasons.ALL) { "reason for $text: $reason" }
     }
 
     @Test
-    fun reasonsKeepWhatJacksonFound() {
-        fun reason(text: String) = error(text).getOrNull("REASON", String::class.java)
-        assertEquals("Non-standard token 'NaN'", reason("NaN"))
-        assertEquals("Unexpected character ('/' (code 47)): comments are not allowed in JSON text", reason("/* c */ 1"))
-        assertEquals("Unexpected end-of-input: expected close marker for Object", reason("{\"a\": 1"))
-        assertEquals("Unexpected end-of-input: No digit following sign", reason("-"))
+    fun reasonsDescribeTheProblem() {
+        fun reason(text: String, uniqueKeys: Boolean = false) = error(text, uniqueKeys).getOrNull("REASON", String::class.java)
+        assertEquals(JsonTextParser.Reasons.ENDS_EARLY, reason("{\"a\": 1"))
+        assertEquals(JsonTextParser.Reasons.ENDS_EARLY, reason(""))
+        assertEquals(JsonTextParser.Reasons.MORE_TEXT, reason("1 2"))
+        assertEquals(JsonTextParser.Reasons.UNEXPECTED_CHARACTER, reason("[1,]"))
+        assertEquals(JsonTextParser.Reasons.UNEXPECTED_CHARACTER, reason("[}"))
+        assertEquals(JsonTextParser.Reasons.KEY_NOT_A_STRING, reason("{'a': 1}"))
+        assertEquals(JsonTextParser.Reasons.INVALID_NUMBER, reason("01"))
+        assertEquals(JsonTextParser.Reasons.INVALID_NUMBER, reason("NaN"))
+        assertEquals(JsonTextParser.Reasons.INVALID_NUMBER, reason("+1"))
+        assertEquals(JsonTextParser.Reasons.INVALID_ESCAPE, reason("\"\\x\""))
+        assertEquals(JsonTextParser.Reasons.CONTROL_CHARACTER, reason("[\"a\u0001b\"]"))
+        assertEquals(JsonTextParser.Reasons.COMMENT, reason("/* c */ 1"))
+        assertEquals(JsonTextParser.Reasons.REPEATED_KEY, reason("{\"a\": 1, \"a\": 2}", uniqueKeys = true))
+    }
+
+    @Test
+    fun aMessageNotRecognizedIsNotJson() {
+        assertEquals(JsonTextParser.Reasons.NOT_JSON, JsonTextParser.reason("some other Jackson message"))
     }
 
     @Test
@@ -186,6 +196,14 @@ class JsonTextParserTest {
     private fun assertLimit(limit: String, error: PError) {
         assertCode(PError.JSON_LIMIT_EXCEEDED, error)
         assertEquals(limit, error.getOrNull("LIMIT", String::class.java))
+        val max = when (limit) {
+            "nesting depth" -> JsonTextParser.MAX_DEPTH
+            "number length" -> JsonTextParser.MAX_NUMBER_LENGTH
+            "string length" -> JsonTextParser.MAX_STRING_LENGTH
+            "key length" -> JsonTextParser.MAX_KEY_LENGTH
+            else -> JsonTextParser.MAX_TEXT_LENGTH
+        }
+        assertEquals(max.toLong(), error.getOrNull("MAX", java.lang.Long::class.java)?.toLong(), "MAX of $error")
     }
 
     @Test
@@ -203,6 +221,16 @@ class JsonTextParserTest {
     fun numberLength() {
         JsonTextParser.parse("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH), false)
         assertLimit("number length", error("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH + 1)))
+    }
+
+    // Jackson's own number and key limits equal this parser's, so Jackson's check fires first for these. The error
+    // still names this parser's limit and value, as it does when this parser's check fires.
+    @Test
+    fun aLimitJacksonRaisesFirstHasTheSameError() {
+        assertLimit("number length", error("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH + 1)))
+        assertLimit("number length", error("-" + "1".repeat(JsonTextParser.MAX_NUMBER_LENGTH)))
+        assertLimit("number length", error("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH) + ".5"))
+        assertLimit("key length", error("{\"" + "k".repeat(JsonTextParser.MAX_KEY_LENGTH + 1) + "\": 1}"))
     }
 
     @Test
