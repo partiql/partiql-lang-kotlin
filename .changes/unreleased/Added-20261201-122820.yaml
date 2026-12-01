@@ -1,0 +1,5 @@
+kind: Added
+body: '**EXPERIMENTAL**: Added `PError.INVALID_JSON_TEXT` and `PError.JSON_LIMIT_EXCEEDED`, for the JSON text parser. `partiql-spi` now depends on `jackson-core` 2.17.3.'
+time: 2026-12-01T12:28:20.760987-08:00
+custom:
+    Author: XuechunHHH

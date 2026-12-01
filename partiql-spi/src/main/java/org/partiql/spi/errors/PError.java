@@ -252,6 +252,10 @@ public final class PError extends Enum {
                 return "MAP_DUPLICATE_KEY";
             case INVALID_WINDOW_FUNCTION:
                 return "INVALID_WINDOW_FUNCTION";
+            case INVALID_JSON_TEXT:
+                return "INVALID_JSON_TEXT";
+            case JSON_LIMIT_EXCEEDED:
+                return "JSON_LIMIT_EXCEEDED";
             default:
                 throw new UnsupportedCodeException(code);
         }
@@ -738,4 +742,42 @@ public final class PError extends Enum {
      * </p>
      */
     public static final int INVALID_WINDOW_FUNCTION = 29;
+
+    /**
+     * <p>
+     * This is a runtime error where a string that should hold JSON text does not, as SQL:2023 (ISO/IEC 9075-2)
+     * Subclause 9.42, "Parsing JSON text", and RFC 8259 define it (data exception 22032, invalid JSON text). It is also
+     * raised for a repeated key when the parse asks for unique keys. In permissive mode it gives MISSING.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>REASON</b> ({@link String}): What is wrong with the text.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text where the problem was found.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>Invalid JSON text at offset [offset]: [reason].</code>
+     * </p>
+     */
+    public static final int INVALID_JSON_TEXT = 30;
+
+    /**
+     * <p>
+     * This is a runtime error where JSON text goes over one of the implementation's limits, such as its nesting
+     * depth or the length of one of its strings (SQL:2023 leaves these to the implementation). It is an error in
+     * both modes, because it is a resource limit, not bad data.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>LIMIT</b> ({@link String}): Which limit was exceeded, such as "nesting depth".</li>
+     * <li><b>MAX</b> ({@link Long}): The limit's value.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>JSON text exceeds the [limit] limit of [max].</code>
+     * </p>
+     */
+    public static final int JSON_LIMIT_EXCEEDED = 31;
 }
