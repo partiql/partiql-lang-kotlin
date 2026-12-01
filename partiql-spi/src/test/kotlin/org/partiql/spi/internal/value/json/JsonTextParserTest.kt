@@ -122,6 +122,33 @@ class JsonTextParserTest {
         assertCode(PError.INVALID_JSON_TEXT, error(text))
     }
 
+    // Jackson's messages end with advice about its own settings, or with where its source starts. A reason keeps the
+    // rest of the message, and none of that.
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "NaN", "[Infinity]", "/* c */ 1", "[1] // c", "{\"a\": 1", "[1", "\"abc", "{'a': 1}", "{a: 1}",
+            "[\"a\u0001b\"]", "01", "[1,]", "\"\\x\"", "tru", "[1 2]", "{\"a\" 1}", "-", "1.", ".5", "1e", "+1",
+            "\uFEFF[1]", "abc", "[1] x",
+        ]
+    )
+    fun aReasonHasNoJacksonSettingsOrSourceMarkers(text: String) {
+        val reason = error(text).getOrNull("REASON", String::class.java)!!
+        listOf("enable `", "Feature", "[Source", "REDACTED", "maybe a (non-standard)").forEach {
+            assert(it !in reason) { "\"$it\" in the reason for $text: $reason" }
+        }
+        assert(reason.isNotBlank() && !reason.endsWith(":")) { "reason for $text: \"$reason\"" }
+    }
+
+    @Test
+    fun reasonsKeepWhatJacksonFound() {
+        fun reason(text: String) = error(text).getOrNull("REASON", String::class.java)
+        assertEquals("Non-standard token 'NaN'", reason("NaN"))
+        assertEquals("Unexpected character ('/' (code 47)): comments are not allowed in JSON text", reason("/* c */ 1"))
+        assertEquals("Unexpected end-of-input: expected close marker for Object", reason("{\"a\": 1"))
+        assertEquals("Unexpected end-of-input: No digit following sign", reason("-"))
+    }
+
     @Test
     fun invalidTextReportsTheOffset() {
         val e = error("[1, 2,]")

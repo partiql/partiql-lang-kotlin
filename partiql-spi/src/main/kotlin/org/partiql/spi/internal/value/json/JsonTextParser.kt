@@ -87,13 +87,38 @@ internal object JsonTextParser {
         try {
             factory.createParser(text).use { parser -> return Reader(parser, uniqueKeys).read() }
         } catch (e: JsonParseException) {
-            throw PErrors.invalidJsonTextException(e.originalMessage, e.location?.charOffset)
+            throw PErrors.invalidJsonTextException(reason(e.originalMessage), e.location?.charOffset)
         } catch (e: JsonProcessingException) {
             // Jackson's StreamConstraintsException (2.15 and later) is the only other JsonProcessingException
             // a parser raises. It isn't named here, so an older jackson-core on a host's classpath still loads.
             throw PErrors.jsonLimitExceededException(jacksonLimitName(e.originalMessage), null)
         }
     }
+
+    /**
+     * Turns one of Jackson's parse error messages into a reason for a PartiQL user. Jackson's messages end with advice
+     * about its own settings, such as "enable `JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS` to allow", or with where its
+     * source starts. Neither means anything to a user, so both are cut, and the rest of the message is kept.
+     */
+    internal fun reason(message: String): String {
+        var m = message
+        if (m.contains(COMMENT_HINT)) {
+            m = m.substring(0, m.indexOf(COMMENT_HINT)) + ": comments are not allowed in JSON text"
+        }
+        for (hint in JACKSON_HINTS) {
+            val i = m.indexOf(hint)
+            if (i >= 0) m = m.substring(0, i)
+        }
+        // Jackson leaves out the separator in some messages, such as "Unexpected end-of-inputNo digit following sign".
+        m = END_OF_INPUT_RUN_ON.replace(m, "Unexpected end-of-input: ")
+        return m.trimEnd(' ', ':', '.')
+    }
+
+    private const val COMMENT_HINT = ": maybe a (non-standard) comment?"
+
+    private val JACKSON_HINTS = listOf(": enable `", " (start marker at [Source:")
+
+    private val END_OF_INPUT_RUN_ON = Regex("^Unexpected end-of-input(?=[A-Za-z])")
 
     /** The name of the Jackson limit in one of its StreamConstraintsException messages. */
     private fun jacksonLimitName(message: String): String = when {
