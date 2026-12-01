@@ -1,5 +1,5 @@
 kind: Added
-body: '**EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`, following the JSON type RFC ([partiql-lang#107](https://github.com/partiql/partiql-lang/pull/107)). Invalid text gives `MISSING` in permissive mode and `INVALID_JSON_TEXT` in type checking mode. An argument of a known type other than a string is a compile error. `JSON`, `FORMAT` and `KEYS` are new non-reserved words, so they still work as names. Adds the AST node `ExprJsonParse`, `AstVisitor.visitExprJsonParse` and `Ast.exprJsonParse`.'
+body: '**EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`. `JSON`, `FORMAT` and `KEYS` are non-reserved.'
 time: 2026-12-01T13:07:20.35088-08:00
 custom:
     Author: XuechunHHH
