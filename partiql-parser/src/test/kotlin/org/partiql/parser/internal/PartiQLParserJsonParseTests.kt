@@ -15,8 +15,12 @@ import org.partiql.ast.AstNode
 import org.partiql.ast.Identifier
 import org.partiql.ast.Identifier.Simple.regular
 import org.partiql.ast.Literal.string
+import org.partiql.ast.Query
 import org.partiql.ast.expr.ExprCall
+import org.partiql.spi.errors.PErrorKind
+import org.partiql.spi.errors.PRuntimeException
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, and the new words JSON, FORMAT and KEYS staying usable as
@@ -56,7 +60,13 @@ class PartiQLParserJsonParseTests {
     fun withoutUniqueKeys() = assertExpression("JSON('{}' WITHOUT UNIQUE KEYS)", json())
 
     @Test
+    fun withoutUniqueWithoutKeys() = assertExpression("JSON('{}' WITHOUT UNIQUE)", json())
+
+    @Test
     fun formatJsonAndUniqueKeys() = assertExpression("JSON('{}' FORMAT JSON WITH UNIQUE KEYS)", json(uniqueKeys = true))
+
+    @Test
+    fun formatJsonAndWithoutUniqueKeys() = assertExpression("JSON('{}' FORMAT JSON WITHOUT UNIQUE KEYS)", json())
 
     @Test
     fun aPathStepDirectlyAfterJson() = assertExpression(
@@ -90,13 +100,34 @@ class PartiQLParserJsonParseTests {
     @ParameterizedTest
     @ValueSource(strings = ["JSON()", "JSON('{}', '{}')"])
     fun anotherShapeIsAnOrdinaryCall(input: String) {
-        val statement = parser.parse(input).statements[0] as org.partiql.ast.Query
-        assert(statement.expr is ExprCall) { "expected an ordinary call for $input, got ${statement.expr}" }
+        val statement = assertIs<Query>(parser.parse(input).statements[0])
+        assertIs<ExprCall>(statement.expr, input)
+    }
+
+    // A host's own catalog function named json is still reachable with a delimited name.
+    @Test
+    fun aDelimitedNameIsAnOrdinaryCall() {
+        val statement = assertIs<Query>(parser.parse("\"json\"('{}')").statements[0])
+        assertIs<ExprCall>(statement.expr)
+    }
+
+    // FORMAT and JSON are now tokens, and they are still words in EXPLAIN's options.
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "EXPLAIN (FORMAT ion_sexp) SELECT 1 FROM t",
+            "EXPLAIN (TYPE logical, FORMAT json) SELECT 1 FROM t",
+            "EXPLAIN (format JSON) SELECT 1 FROM t",
+        ]
+    )
+    fun explainOptionsStillTakeFormatAndJson(input: String) {
+        assertDoesNotThrow { parser.parse(input) }
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["JSON('{}' FORMAT)", "JSON('{}' WITH KEYS)", "JSON('{}' UNIQUE KEYS)", "JSON('{}' FORMAT JSON FORMAT JSON)"])
     fun malformedJsonParseIsASyntaxError(input: String) {
-        assertThrows<Exception> { parser.parse(input) }
+        val e = assertThrows<PRuntimeException> { parser.parse(input) }
+        assertEquals(PErrorKind.SYNTAX, e.error.kind.code(), "$input: ${e.error}")
     }
 }

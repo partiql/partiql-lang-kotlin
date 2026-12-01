@@ -234,7 +234,13 @@ explainStatement
     ;
 
 explainOption
-    : param=IDENTIFIER value=IDENTIFIER
+    : param=explainWord value=explainWord
+    ;
+
+// A non-reserved word, such as FORMAT or JSON, is still a word here.
+explainWord
+    : IDENTIFIER
+    | nonReserved
     ;
 
 /**

@@ -41,7 +41,11 @@ internal class FnJsonParse private constructor(private val name: String, private
             returns = PType.json(),
             parameters = arrayOf(Parameter("text", textType)),
         ) { params ->
-            JsonTextParser.parse(params[0].textValue(textType), uniqueKeys)
+            when (textType.code()) {
+                // A CLOB holds bytes: they are decoded strictly as UTF-8, so invalid bytes are invalid JSON text.
+                PType.CLOB -> JsonTextParser.parseUtf8(params[0].bytes, uniqueKeys)
+                else -> JsonTextParser.parse(params[0].textValue(textType), uniqueKeys)
+            }
         }
     }
 

@@ -26,6 +26,9 @@ internal object FunctionUtils {
     val OP_POSITION: String = hide("position")
     val OP_JSON: String = hide("json")
     val OP_JSON_UNIQUE_KEYS: String = hide("json_unique_keys")
+
+    /** The hidden functions that `JSON(...)` lowers to. */
+    val JSON_PARSE_FUNCTIONS: Set<String> = setOf(OP_JSON, OP_JSON_UNIQUE_KEYS)
     val OP_TRIM: String = hide("trim")
     val OP_TRIM_CHARS: String = hide("trim_chars")
     val OP_TRIM_LEADING: String = hide("trim_leading")

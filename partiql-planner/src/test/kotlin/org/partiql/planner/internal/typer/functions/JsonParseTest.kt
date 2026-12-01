@@ -61,7 +61,10 @@ class JsonParseTest {
     @ValueSource(strings = ["JSON(42)", "JSON(DATE '2024-01-01')", "JSON(true)", "JSON([1, 2])", "JSON(42 WITH UNIQUE KEYS)"])
     fun anArgumentOfAnotherKnownTypeIsACompileError(query: String) {
         val errors = errors(plan(query))
-        assertEquals(listOf(PError.FUNCTION_TYPE_MISMATCH), errors.map { it.code() }, "Errors: $errors")
+        assertEquals(listOf(PError.TYPE_UNEXPECTED), errors.map { it.code() }, "Errors: $errors")
+        // The error names the types JSON(...) accepts, not the hidden function it lowers to.
+        val expected = errors.single().getListOrNull("EXPECTED_TYPES", PType::class.java)!!.map { it.code() }
+        assertEquals(listOf(PType.CHAR, PType.VARCHAR, PType.CLOB, PType.STRING), expected)
     }
 
     @Test

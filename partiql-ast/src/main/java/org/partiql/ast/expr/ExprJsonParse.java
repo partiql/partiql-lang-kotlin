@@ -14,7 +14,9 @@ import java.util.List;
  * (SQL:2023, Subclause 6.40), as the JSON type RFC (partiql/partiql-lang#107) specifies it. It turns JSON text into a
  * value of type JSON. E.g. {@code JSON('{"a": 1}' WITH UNIQUE KEYS)}.
  * <p>
- * {@code FORMAT JSON} is not kept: it is the default and only format, so it changes nothing.
+ * {@code FORMAT JSON} is not kept: it is the default and only format, so it changes nothing. An input clause that
+ * does change something, such as {@code ENCODING} for a binary input, will be added as its own field once the RFC
+ * specifies it.
  * </p>
  * @deprecated This feature is experimental and is subject to change.
  */

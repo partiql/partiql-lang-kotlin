@@ -83,12 +83,11 @@ internal object PErrors {
         location: SourceLocation?,
         fnId: Identifier?,
         argTypes: List<PType?>?,
-        candidates: List<FnOverload?>?,
-        severity: Severity = Severity.WARNING(),
+        candidates: List<FnOverload?>?
     ): PError {
         return PError(
             PError.FUNCTION_TYPE_MISMATCH,
-            severity,
+            Severity.WARNING(),
             PErrorKind.SEMANTIC(),
             location,
             mapOf(
@@ -196,11 +195,12 @@ internal object PErrors {
     internal fun typeUnexpected(
         location: SourceLocation?,
         actualType: PType?,
-        expectedTypes: List<PType?>?
+        expectedTypes: List<PType?>?,
+        severity: Severity = Severity.WARNING(),
     ): PError {
         return PError(
             PError.TYPE_UNEXPECTED,
-            Severity.WARNING(),
+            severity,
             PErrorKind.SEMANTIC(),
             location,
             mapOf("ACTUAL_TYPE" to actualType, "EXPECTED_TYPES" to expectedTypes)

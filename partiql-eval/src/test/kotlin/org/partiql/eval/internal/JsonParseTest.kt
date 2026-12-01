@@ -16,24 +16,30 @@ import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
+import org.partiql.spi.value.Field
 import org.partiql.spi.value.JsonKind
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Evaluation of `JSON(text [WITH UNIQUE KEYS])`: invalid text is MISSING in permissive mode and an error in type checking
- * mode (D15), a limit is an error in both, and a runtime value that isn't a string follows the same rule as invalid
- * text. Comparing values of type JSON isn't specified yet, so the tests read the result's kind and members.
+ * Evaluation of `JSON(text [WITH UNIQUE KEYS])`, as the JSON type RFC (partiql/partiql-lang#107, "Parsing JSON text")
+ * specifies it: invalid text is MISSING in permissive mode and an error in type checking mode, a limit is an error in
+ * both, and a runtime value that isn't a string follows the same rule as invalid text. Comparing values of type JSON
+ * isn't specified yet, so the tests read the result's kind and members.
  */
 @Suppress("DEPRECATION")
 class JsonParseTest {
 
-    // t holds no schema, so the type of each value is only known at runtime.
+    // t and c hold no schema, so the type of each value is only known at runtime. c's CLOB holds bytes that aren't
+    // valid UTF-8: a quote, 0xFF, 0xC0 and a quote.
     private val globals = mapOf(
         "t" to Datum.bagVararg(
-            Datum.struct(org.partiql.spi.value.Field.of("v", Datum.string("{\"a\": [1, 2]}"))),
-            Datum.struct(org.partiql.spi.value.Field.of("v", Datum.integer(7))),
-        )
+            Datum.struct(Field.of("v", Datum.string("{\"a\": [1, 2]}"))),
+            Datum.struct(Field.of("v", Datum.integer(7))),
+        ),
+        "c" to Datum.bagVararg(
+            Datum.struct(Field.of("v", Datum.clob(byteArrayOf(0x22, 0xFF.toByte(), 0xC0.toByte(), 0x22)))),
+        ),
     )
 
     private fun eval(query: String, mode: Mode): Datum {
@@ -66,10 +72,34 @@ class JsonParseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["JSON('abc')", "JSON('[1,]')", "JSON('1 2')", "JSON('{\"a\": 1, \"a\": 2}' WITH UNIQUE KEYS)"])
+    @ValueSource(strings = ["JSON('abc')", "JSON('[1,]')", "JSON('1 2')"])
     fun invalidTextIsMissingInPermissiveModeAndAnErrorInStrictMode(query: String) {
         assertTrue(eval(query, Mode.PERMISSIVE()).isMissing, query)
         assertEquals(PError.INVALID_JSON_TEXT, strictError(query).code())
+    }
+
+    @Test
+    fun aRepeatedKeyWithUniqueKeysIsMissingInPermissiveModeAndJsonDuplicateKeyInStrictMode() {
+        val query = "JSON('{\"a\": 1, \"a\": 2}' WITH UNIQUE KEYS)"
+        assertTrue(eval(query, Mode.PERMISSIVE()).isMissing)
+        assertEquals(PError.JSON_DUPLICATE_KEY, strictError(query).code())
+    }
+
+    @Test
+    fun aClobAndAPaddedCharParse() {
+        bothModes("JSON(CAST('{\"a\": 1}' AS CLOB))").forEach { d ->
+            assertEquals(JsonKind.OBJECT, d.jsonKind)
+            assertEquals(1, d.fields.asSequence().single().value.jsonScalar.int)
+        }
+        // CHAR(3) pads '1' to '1  ', and the trailing spaces are JSON whitespace.
+        bothModes("JSON(CAST('1' AS CHAR(3)))").forEach { assertEquals(1, it.jsonScalar.int) }
+    }
+
+    @Test
+    fun aClobThatIsNotValidUtf8IsInvalidText() {
+        val query = "SELECT VALUE JSON(r.v) FROM c AS r"
+        assertTrue(eval(query, Mode.PERMISSIVE()).toList().single().isMissing)
+        assertEquals(PError.INVALID_JSON_TEXT, assertThrows<PRuntimeException> { eval(query, Mode.STRICT()).toList() }.error.code())
     }
 
     @Test
@@ -80,6 +110,7 @@ class JsonParseTest {
 
     @Test
     fun aLimitIsAnErrorInBothModes() {
+        // 300 is deeper than the parser's depth limit, JsonTextParser.MAX_DEPTH (255).
         val query = "JSON('" + "[".repeat(300) + "]".repeat(300) + "')"
         listOf(Mode.PERMISSIVE(), Mode.STRICT()).forEach { mode ->
             val e = assertThrows<PRuntimeException> { eval(query, mode) }
@@ -87,6 +118,8 @@ class JsonParseTest {
         }
     }
 
+    // A placeholder: the RFC doesn't specify a lone surrogate yet (partiql/partiql-tests#175), so it is
+    // FEATURE_NOT_SUPPORTED until it does.
     @Test
     fun aLoneSurrogateIsNotSupportedInBothModes() {
         listOf(Mode.PERMISSIVE(), Mode.STRICT()).forEach { mode ->
@@ -111,6 +144,8 @@ class JsonParseTest {
         assertEquals(2, permissive.size)
         assertEquals(1, permissive.count { !it.isMissing && it.type.code() == PType.JSON })
         assertEquals(1, permissive.count { it.isMissing })
-        assertThrows<PRuntimeException> { eval("SELECT VALUE JSON(r.v) FROM t AS r", Mode.STRICT()).toList() }
+        // Runtime dispatch finds no overload for an integer.
+        val e = assertThrows<PRuntimeException> { eval("SELECT VALUE JSON(r.v) FROM t AS r", Mode.STRICT()).toList() }
+        assertEquals(PError.FUNCTION_TYPE_MISMATCH, e.error.code())
     }
 }

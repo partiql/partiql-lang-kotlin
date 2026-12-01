@@ -499,16 +499,16 @@ internal class PartiQLParserDefault : PartiQLParser {
             var format: String? = null
             ctx.explainOption().forEach { option ->
                 val parameter = try {
-                    ExplainParameters.valueOf(option.param.text.uppercase())
+                    ExplainParameters.valueOf(option.param.start.text.uppercase())
                 } catch (ex: java.lang.IllegalArgumentException) {
-                    throw error(option.param, "Unknown EXPLAIN parameter.", ex)
+                    throw error(option.param.start, "Unknown EXPLAIN parameter.", ex)
                 }
                 when (parameter) {
                     ExplainParameters.TYPE -> {
-                        type = parameter.getCompliantString(type, option.value)
+                        type = parameter.getCompliantString(type, option.value.start)
                     }
                     ExplainParameters.FORMAT -> {
-                        format = parameter.getCompliantString(format, option.value)
+                        format = parameter.getCompliantString(format, option.value.start)
                     }
                 }
             }

@@ -1,5 +1,5 @@
 kind: Added
-body: '**EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`. `JSON`, `FORMAT` and `KEYS` are non-reserved.'
+body: '**EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`, with the AST node `ExprJsonParse` and `PError.JSON_DUPLICATE_KEY`. `JSON`, `FORMAT` and `KEYS` are non-reserved, but an unqualified one-argument `json(x)` now means this operator.'
 time: 2026-12-01T13:07:20.35088-08:00
 custom:
     Author: XuechunHHH

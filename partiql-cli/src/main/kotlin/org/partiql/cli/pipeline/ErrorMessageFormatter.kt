@@ -47,6 +47,7 @@ object ErrorMessageFormatter {
             ErrorCodeString.INVALID_WINDOW_FUNCTION -> invalidWindowFunction(error)
             ErrorCodeString.INVALID_JSON_TEXT -> invalidJsonText(error)
             ErrorCodeString.JSON_LIMIT_EXCEEDED -> jsonLimitExceeded(error)
+            ErrorCodeString.JSON_DUPLICATE_KEY -> jsonDuplicateKey(error)
             ErrorCodeString.ALL -> "INTERNAL ERROR: This should never have occurred."
             null -> "Unrecognized error code received: ${error.code()}"
         }
@@ -202,6 +203,15 @@ object ErrorMessageFormatter {
         val max = error.getOrNull("MAX", java.lang.Long::class.java)
         val maxStr = prepare(max?.toString(), " of ")
         return "JSON text exceeds the $limit limit$maxStr."
+    }
+
+    /**
+     * @see PError.JSON_DUPLICATE_KEY
+     */
+    private fun jsonDuplicateKey(error: PError): String {
+        val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
+        val offsetStr = prepare(offset?.toString(), " at offset ")
+        return "JSON text repeats a key$offsetStr, and unique keys were asked for."
     }
 
     /**
