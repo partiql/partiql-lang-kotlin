@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.JsonParseException
 import com.fasterxml.jackson.core.JsonParser
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.core.JsonToken
+import org.partiql.spi.errors.PError
+import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
@@ -13,21 +15,30 @@ import java.math.BigDecimal
 import java.math.BigInteger
 
 /**
- * Reads JSON text into an SQL/JSON item, a value of type JSON, as the JSON type RFC (partiql/partiql-lang#107,
- * "Parsing JSON text") and SQL:2023 Subclause 9.42 say.
+ * Reads JSON text into an SQL/JSON item, a value of type JSON, following "Parsing JSON text" in the JSON type RFC
+ * ([partiql/partiql-lang#107](https://github.com/partiql/partiql-lang/pull/107)) and SQL:2023 Subclause 9.42.
  *
- * Jackson's streaming parser does the tokenizing and the RFC 8259 syntax. This loop builds the item from its tokens
- * and applies, in the same pass, the rules where Jackson's defaults differ from the RFC, and all the limits:
+ * It works in two layers, in a single pass over the text:
  *
- * - Nothing may follow the first value. Jackson's streaming parser reads `1 2` as two values.
- * - A number is typed by how it is written, like the PartiQL literal written the same way. Jackson reports `10.5`
- *   and `1e3` as the same float token, so the type comes from the token's text.
- * - A number with an exponent too large for DOUBLE PRECISION, such as `1e400`, is rejected. Jackson gives `Infinity`.
- * - A lone surrogate is not specified in the RFC yet, so it raises FEATURE_NOT_SUPPORTED. Jackson accepts it.
- * - With unique keys, a repeated key in any object is invalid text. Jackson keeps repeated keys by default.
- * - The limits below are this parser's own, so they are the same whichever Jackson version a host loads, and the
- *   whole text has one too, which Jackson doesn't have. Jackson's own limits are larger, so they only act as a
- *   backstop.
+ * 1. **Jackson tokenizes.** Jackson's streaming parser reads the text and rejects what RFC 8259 doesn't allow, such
+ *    as a BOM, `01`, `[1,]`, `NaN`, comments and single quotes.
+ * 2. **[Reader] post-checks each token.** As Jackson hands over each token, the reader builds the item and checks the
+ *    token against the RFC's rules where Jackson's defaults differ, and against this parser's limits. Nothing walks
+ *    the finished item again.
+ *
+ * The post-checks:
+ *
+ * - **A second value.** Jackson's streaming parser reads `1 2` as two values. The RFC says the text is invalid.
+ * - **Number types.** Jackson reports `10.5` and `1e3` as the same float token. The reader types each number from
+ *   its text, as the PartiQL literal written the same way: `DECIMAL` and `DOUBLE PRECISION`.
+ * - **`1e400`.** Jackson reads a number too large for `DOUBLE PRECISION` as `Infinity`. The reader rejects it.
+ * - **A lone surrogate.** Jackson accepts one. The RFC doesn't specify it yet, so the reader raises
+ *   [PError.FEATURE_NOT_SUPPORTED].
+ * - **`WITH UNIQUE KEYS`.** Jackson keeps repeated keys by default. With unique keys, the reader rejects a repeated
+ *   key in any object.
+ * - **Limits.** All five limits, the `MAX_` constants, are the reader's own checks, so they are the same whichever
+ *   Jackson version a host loads. The whole-text limit, which Jackson doesn't have, is checked before Jackson reads
+ *   the text. Jackson's own limits are larger, so they only act as a backstop.
  */
 internal object JsonTextParser {
 
@@ -54,11 +65,19 @@ internal object JsonTextParser {
     private val factory: JsonFactory = JsonFactory().disable(JsonFactory.Feature.CANONICALIZE_FIELD_NAMES)
 
     /**
+     * Parses [text] into an SQL/JSON item.
+     *
+     * Errors are raised as a [PRuntimeException] with one of these codes:
+     *
+     * - [PError.INVALID_JSON_TEXT]: not JSON text, or a repeated key with [uniqueKeys].
+     * - [PError.JSON_LIMIT_EXCEEDED]: over one of the limits.
+     * - [PError.NUMERIC_VALUE_OUT_OF_RANGE]: a number too large for `DOUBLE PRECISION`, such as `1e400`.
+     * - [PError.FEATURE_NOT_SUPPORTED]: a lone surrogate.
+     * - [PError.INTERRUPTED]: the thread was interrupted.
+     *
      * @param text the JSON text
-     * @param uniqueKeys true for `WITH UNIQUE KEYS`: a repeated key in any object makes the text invalid
-     * @return the SQL/JSON item
-     * @throws org.partiql.spi.errors.PRuntimeException with INVALID_JSON_TEXT, JSON_LIMIT_EXCEEDED,
-     * NUMERIC_VALUE_OUT_OF_RANGE, FEATURE_NOT_SUPPORTED or INTERRUPTED
+     * @param uniqueKeys true for `WITH UNIQUE KEYS`, where a repeated key in any object makes the text invalid
+     * @return the SQL/JSON item, a value of type JSON
      */
     @JvmStatic
     fun parse(text: String, uniqueKeys: Boolean): Datum {
@@ -97,6 +116,10 @@ internal object JsonTextParser {
         fun build(): Datum = if (isObject) Datum.jsonObject(members) else Datum.jsonArray(elements)
     }
 
+    /**
+     * Builds the item from Jackson's tokens, and post-checks each token as it arrives. See [JsonTextParser] for the
+     * list of checks.
+     */
     private class Reader(private val parser: JsonParser, private val uniqueKeys: Boolean) {
         private val stack = ArrayList<Container>()
         private var tokens = 0
@@ -173,9 +196,9 @@ internal object JsonTextParser {
         }
 
         /**
-         * A JSON number has the type of the PartiQL literal written the same way: DOUBLE PRECISION with an exponent,
-         * DECIMAL with a fraction, and otherwise INTEGER, BIGINT or DECIMAL by size. An exact number keeps every
-         * digit (SQL:2023 Subclause 5.3, Syntax Rule 29).
+         * Types a JSON number as the PartiQL literal written the same way: `DOUBLE PRECISION` with an exponent,
+         * `DECIMAL` with a fraction, and otherwise `INTEGER`, `BIGINT` or `DECIMAL` by size. An exact number keeps
+         * every digit (SQL:2023 Subclause 5.3, Syntax Rule 29).
          */
         private fun number(text: String): Datum {
             if (text.length > MAX_NUMBER_LENGTH) {
@@ -200,7 +223,10 @@ internal object JsonTextParser {
             }
         }
 
-        /** A lone surrogate, escaped or raw, is not specified in the RFC yet (partiql/partiql-tests#175). */
+        /**
+         * Raises [PError.FEATURE_NOT_SUPPORTED] for a lone surrogate, escaped or raw, which the RFC doesn't specify
+         * yet ([partiql/partiql-tests#175](https://github.com/partiql/partiql-tests/issues/175)).
+         */
         private fun checkSurrogates(s: String) {
             var i = 0
             while (i < s.length) {
