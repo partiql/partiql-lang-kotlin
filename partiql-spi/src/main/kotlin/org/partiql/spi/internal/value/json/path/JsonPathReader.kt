@@ -135,10 +135,10 @@ internal object JsonPathReader {
      * - **`like_regex`.** SQL:2023 defines its patterns as XQuery regular expressions (Subclause 9.28), which differ
      *   from Java's (for example in `\d`, `\w`, `.`, `$` and character class subtraction), so it waits for a
      *   matcher that follows XQuery. The JSON type RFC keeps it in the language (feature T837), to be implemented
-     *   later.
+     *   later: https://github.com/partiql/partiql-lang-kotlin/issues/2042.
      * - **`.datetime()` and `.datetime(template)`.** The template form needs SQL:2023's datetime templates
      *   (Subclause 9.52), which PartiQL doesn't have yet, and both forms will be built with them. The JSON type RFC
-     *   keeps them in the language (feature T832).
+     *   keeps them in the language (feature T832): https://github.com/partiql/partiql-lang-kotlin/issues/2043.
      */
     fun read(text: String): JsonPath = try {
         readPath(text)
