@@ -82,9 +82,7 @@ internal object JsonTextParser {
      * [PError.NUMERIC_VALUE_OUT_OF_RANGE] for a number with an exponent that is too large for `DOUBLE PRECISION`.
      */
     internal fun numberOf(text: String): Datum {
-        if (text.length > MAX_NUMBER_LENGTH) {
-            throw limit("number length", MAX_NUMBER_LENGTH)
-        }
+        checkNumberLength(text, "number length")
         if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
             val d = text.toDouble()
             if (d.isInfinite()) {
@@ -246,6 +244,15 @@ internal object JsonTextParser {
         message.startsWith("Name length") -> limit("key length", MAX_KEY_LENGTH)
         message.startsWith("Document length") -> limit("text length", MAX_TEXT_LENGTH)
         else -> PErrors.jsonLimitExceededException("parser", null)
+    }
+
+    /**
+     * Raises [PError.JSON_LIMIT_EXCEEDED], with [name] as its `LIMIT`, if [text] is longer than [MAX_NUMBER_LENGTH].
+     * Check before matching a number with a regex: `java.util.regex` recurses on repeated groups, so a long number
+     * could overflow the stack.
+     */
+    internal fun checkNumberLength(text: String, name: String) {
+        if (text.length > MAX_NUMBER_LENGTH) throw limit(name, MAX_NUMBER_LENGTH)
     }
 
     private fun limit(name: String, max: Int): PRuntimeException = PErrors.jsonLimitExceededException(name, max.toLong())

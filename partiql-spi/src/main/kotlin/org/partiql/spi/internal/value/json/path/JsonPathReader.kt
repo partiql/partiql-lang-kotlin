@@ -117,6 +117,9 @@ internal object JsonPathReader {
      */
     internal const val MAX_NESTING = 64
 
+    /** The `LIMIT` of a numeric literal in a path longer than [JsonTextParser.MAX_NUMBER_LENGTH]. */
+    private const val PATH_NUMBER_LENGTH = "path number length"
+
     /**
      * An AST deeper than this is rejected, so that walking it can't overflow the stack. A chain of steps, such as
      * `$.a.b.c`, or of operators, such as `1 + 2 + 3`, is one level deeper per step or operator.
@@ -221,6 +224,8 @@ internal object JsonPathReader {
                     throw JsonPathSyntaxException("Unexpected character ${quote(c)}", t.startIndex)
                 }
                 JsonPathLexer.INVALID_NUMBER -> {
+                    // Before the regexes, which recurse per repeated group: a long "1_1_1..." could overflow the stack.
+                    JsonTextParser.checkNumberLength(t.text, PATH_NUMBER_LENGTH)
                     LATER_NUMBERS.firstOrNull { (form, _) -> form.matches(t.text) }?.let { throw laterEdition(it.second) }
                     throw JsonPathSyntaxException(
                         "A numeric literal can't be followed by a letter or digit, as in ${quote(t.text)},",
@@ -442,9 +447,7 @@ internal object JsonPathReader {
             is LiteralHexNumberContext -> {
                 // T840. The value is the integer the hex digits write, typed as an integer literal of that size.
                 val t = ctx.HEX_NUMBER().symbol
-                if (t.text.length > JsonTextParser.MAX_NUMBER_LENGTH) {
-                    throw PErrors.jsonLimitExceededException("number length", JsonTextParser.MAX_NUMBER_LENGTH.toLong())
-                }
+                JsonTextParser.checkNumberLength(t.text, PATH_NUMBER_LENGTH) // the "0x" counts
                 Datum.jsonScalar(JsonTextParser.integerOf(BigInteger(t.text.substring(2), 16)))
             }
             else -> error("unexpected literal ${ctx.javaClass.simpleName}")
@@ -456,6 +459,7 @@ internal object JsonPathReader {
          * type is a syntax error (Subclause 5.3, Syntax Rule 30 and NOTE 130).
          */
         private fun number(t: Token): Datum = try {
+            JsonTextParser.checkNumberLength(t.text, PATH_NUMBER_LENGTH)
             JsonTextParser.numberOf(t.text)
         } catch (e: PRuntimeException) {
             if (e.error.code() != PError.NUMERIC_VALUE_OUT_OF_RANGE) throw e

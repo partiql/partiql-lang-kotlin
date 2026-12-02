@@ -10,6 +10,8 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PRuntimeException
+import org.partiql.spi.internal.value.json.JsonTextParser
+import org.partiql.spi.types.PType
 import java.time.Duration
 import kotlin.test.assertEquals
 
@@ -165,6 +167,23 @@ class JsonPathReaderTest {
             read("lax $." + "a".repeat(n))
             read("lax \"" + "\\n".repeat(n) + "\"")
         }
+    }
+
+    @Test
+    fun `a numeric literal at the length limit is read`() {
+        val n = JsonTextParser.MAX_NUMBER_LENGTH
+        assertEquals(PType.DECIMAL, (JsonPathReader.read("lax " + "1".repeat(n)).expr as PathExpr.Literal).item.jsonScalar.type.code())
+        assertEquals(PType.DECIMAL, (JsonPathReader.read("lax 0x" + "f".repeat(n - 2)).expr as PathExpr.Literal).item.jsonScalar.type.code())
+    }
+
+    @Test
+    fun `a long numeric literal with separators is a limit error, not a stack overflow`() {
+        onSmallStack {
+            val e = error("lax 1" + "_1".repeat(100_000))
+            assertEquals(PError.JSON_LIMIT_EXCEEDED, e.code())
+            assertEquals("path number length", e.getOrNull("LIMIT", String::class.java))
+        }
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1" + "_1".repeat(500)).code())
     }
 
     @Test
