@@ -28,7 +28,9 @@ import java.util.IdentityHashMap
  * - A number with a fraction rounds half to even into `INTEGER` or `BIGINT`, and a `DOUBLE PRECISION` truncates, as
  *   PartiQL's `CAST` does (IA002). Into `DECIMAL(p, s)` it rounds half up once, to scale `s`.
  * - A string must be an SQL `<signed numeric literal>` after trimming spaces, such as `' -1.5e3 '`; anything else is
- *   `22018`. PartiQL's `CAST` from a string also accepts Ion forms such as `0x10`, which SQL:2023 doesn't.
+ *   `22018`. SQL:2023 also writes integers in hex, octal and binary (`0x10`, `0o17`, `0b101`, feature T661) and with
+ *   underscores (`1_000`, T662), which PartiQL doesn't claim, so those raise `FEATURE_NOT_SUPPORTED`. A numeric string
+ *   longer than [JsonTextParser.MAX_NUMBER_LENGTH] raises `JSON_LIMIT_EXCEEDED`, in both modes.
  * - A datetime string must be an SQL `<unquoted date string>`, `<unquoted time string>` or
  *   `<unquoted timestamp string>`, or the literal with its key word, such as `DATE '2024-01-01'`; anything else is
  *   `22007`. A timestamp has a space, not `T`, between the date and the time. Fractional seconds beyond the precision
@@ -145,6 +147,9 @@ private fun literal(v: Datum): Datum {
     if (v.type.code() !in STRING_TYPES) return v
     val text = v.string.trim(' ')
     if (!SIGNED_NUMERIC_LITERAL.matches(text)) {
+        if (T661_T662_LITERAL.matches(text)) {
+            throw PErrors.featureNotSupportedException("a hex, octal, binary or underscored numeric string in an SQL/JSON path (T661, T662)")
+        }
         throw PathFailure(JsonPathSqlState.INVALID_CHARACTER_VALUE_FOR_CAST, "the string is not a numeric literal")
     }
     return try {
@@ -156,15 +161,23 @@ private fun literal(v: Datum): Datum {
 
 private val SIGNED_NUMERIC_LITERAL = Regex("[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?")
 
+/** The SQL:2023 numeric literals of features T661 and T662 (Subclause 5.3, `<unsigned integer>`). */
+private val T661_T662_LITERAL = run {
+    val digits = "[0-9](_?[0-9])*"
+    Regex(
+        "[+-]?(0[xX](_?[0-9a-fA-F])+|0[oO](_?[0-7])+|0[bB](_?[01])+" +
+            "|(?=[^_]*_)($digits(\\.($digits)?)?|\\.$digits)([eE][+-]?$digits)?)"
+    )
+}
+
 /** Maps a PartiQL error from a conversion to its SQLSTATE. */
 private fun failure(e: PRuntimeException): Nothing = throw when (e.error.code()) {
     PError.NUMERIC_VALUE_OUT_OF_RANGE -> PathFailure(JsonPathSqlState.NUMERIC_VALUE_OUT_OF_RANGE, "a numeric value is out of range", e)
-    PError.JSON_LIMIT_EXCEEDED -> PathFailure(JsonPathSqlState.INVALID_CHARACTER_VALUE_FOR_CAST, "the numeric string is too long", e)
     else -> e
 }
 
 private fun outOfRange(value: Any, type: PType): Nothing =
-    failure(PErrors.numericValueOutOfRangeException(value.toString(), type))
+    failure(PErrors.numericValueOutOfRangeException(JsonTextParser.numberPreview(value.toString()), type))
 
 /** `CAST(x AS DOUBLE PRECISION)`. */
 private fun toDouble(v: Datum): Datum {

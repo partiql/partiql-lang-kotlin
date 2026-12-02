@@ -52,7 +52,9 @@ class JsonPathMethodsTest {
             case("lax $.double()", "\"abc\"", "error 22018"),
             case("lax $.double()", "\"1e400\"", "error 22003"),
             case("lax $.double()", "\"NaN\"", "error 22018"),
-            case("lax $.double()", "\"0x10\"", "error 22018"),
+            case("lax $.double()", "\"0x\"", "error 22018"),
+            case("lax $.integer()", "\"1_\"", "error 22018"), // not a T662 literal either
+            case("lax $.integer()", "\"0b12\"", "error 22018"),
             case("lax $.double()", "true", "error 22036"),
             case("lax $.double()", "null", "error 22036"),
             case("lax $.double()", "{}", "error 22036"),
@@ -258,6 +260,29 @@ class JsonPathMethodsTest {
             "(\"date\" \"time without time zone\" \"time with time zone\" \"timestamp without time zone\" \"timestamp with time zone\")",
             run("lax $[*].type()", Datum.jsonArray(items))
         )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["0x10", "-0X1f", "0o17", "0b101", "0x_F", "1_000", "1_0.5", ".5_1", "1e1_0"])
+    fun `a hex, octal, binary or underscored numeric string is not supported yet`(text: String) {
+        val e = assertThrows<PRuntimeException> { run("lax $.integer()", Datum.jsonScalar(Datum.string(text))) }
+        assertEquals(PError.FEATURE_NOT_SUPPORTED, e.error.code(), text)
+    }
+
+    @Test
+    fun `a numeric string past the length limit is a limit error`() {
+        val long = Datum.jsonScalar(Datum.string("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH + 1)))
+        val e = assertThrows<PRuntimeException> { run("lax $.number()", long) }
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, e.error.code())
+    }
+
+    @Test
+    fun `an out-of-range error shows only a preview of the number`() {
+        val big = json("1" + "0".repeat(900))
+        val r = JsonPathEvaluator(JsonPathReader.read("lax $.integer()")).evaluate(big) as JsonPathResult.Failure
+        assertEquals("22003", r.sqlState)
+        val value = r.cause!!.error.getOrNull("VALUE", String::class.java)!!
+        assertEquals(JsonTextParser.MAX_NUMBER_PREVIEW_LENGTH, value.length)
     }
 
     @Test
