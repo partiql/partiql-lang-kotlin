@@ -78,18 +78,19 @@ internal object JsonPathSqlState {
  *
  * PostgreSQL's `jsonpath` unwraps both. The JSON type RFC follows SQL:2023 as written, so this evaluator does too.
  */
-internal class JsonPathEvaluator(private val path: JsonPath) {
+internal class JsonPathEvaluator(private val path: JsonPath, private val maxItems: Long = MAX_ITEMS) {
 
     /**
      * Runs the path over [input].
      *
      * @throws PRuntimeException only for what isn't a path error: [PError.INTERRUPTED] when the thread is interrupted,
-     * and [PError.FEATURE_NOT_SUPPORTED] for a part of the language that isn't supported yet.
+     * [PError.JSON_LIMIT_EXCEEDED] past [MAX_ITEMS] items, and [PError.FEATURE_NOT_SUPPORTED] for a part of the
+     * language that isn't supported yet.
      */
     fun evaluate(input: Datum, variables: Map<String, List<Datum>> = emptyMap()): JsonPathResult {
         require(input.type.code() == PType.JSON) { "The context item must be a value of type JSON, not ${input.type}" }
         return try {
-            JsonPathResult.Sequence(Run(path.strict, input, variables).eval(path.expr))
+            JsonPathResult.Sequence(Run(path.strict, input, variables, maxItems).eval(path.expr))
         } catch (f: PathFailure) {
             JsonPathResult.Failure(f.sqlState, f.message!!, f.cause as? PRuntimeException)
         }
@@ -98,21 +99,38 @@ internal class JsonPathEvaluator(private val path: JsonPath) {
     internal companion object {
         /** How many items are visited between two checks for an interrupt. */
         private const val INTERRUPT_CHECK_INTERVAL = 4_096
+
+        /**
+         * The most items one run may put into its sequences, counted over all its steps. Without it, a short path can
+         * grow its sequence exponentially: each `[0,0]` step doubles it, so `lax $[0,0][0,0]...` over `1` with 24
+         * steps asks for 2^24 items. A limit is an error in both modes (IL039 to IL041 leave the size to the
+         * implementation), so `ON ERROR` doesn't hide it. The largest JSON text has fewer than 10,000,000 items, so a
+         * path that reads each of them once stays under it.
+         */
+        internal const val MAX_ITEMS = 10_000_000L
     }
 
     private enum class Truth { TRUE, FALSE, UNKNOWN }
 
     /** One run of the path, with its current item (`@`) and current array (`last`). */
-    private class Run(val strict: Boolean, val input: Datum, val variables: Map<String, List<Datum>>) {
+    private class Run(val strict: Boolean, val input: Datum, val variables: Map<String, List<Datum>>, val maxItems: Long) {
 
         private var current: Datum? = null
         private var lastIndex: Int? = null
         private var visited = 0
+        private var produced = 0L
 
         private fun tick() {
             if (++visited % INTERRUPT_CHECK_INTERVAL == 0 && Thread.interrupted()) {
                 throw PErrors.interruptedException()
             }
+        }
+
+        /** Adds [item] to [out], counting it against [maxItems]. */
+        private fun add(out: MutableList<Datum>, item: Datum) {
+            if (++produced > maxItems) throw PErrors.jsonLimitExceededException("path items", MAX_ITEMS)
+            tick()
+            out.add(item)
         }
 
         fun eval(e: PathExpr): List<Datum> = when (e) {
@@ -136,15 +154,10 @@ internal class JsonPathEvaluator(private val path: JsonPath) {
             if (seq.none { it.jsonKind == JsonKind.ARRAY }) return seq
             val out = ArrayList<Datum>()
             for (item in seq) {
-                tick()
-                if (item.jsonKind == JsonKind.ARRAY) item.iterator().forEach { out.add(it) } else out.add(item)
+                if (item.jsonKind == JsonKind.ARRAY) item.iterator().forEach { add(out, it) } else add(out, item)
             }
             return out
         }
-
-        /** GR 7, Wrap: each item that isn't an array becomes a one-element array. */
-        private fun wrap(seq: List<Datum>): List<Datum> =
-            seq.map { if (it.jsonKind == JsonKind.ARRAY) it else Datum.jsonArray(listOf(it)) }
 
         /** GR 11g.ii.1 and 2: `.key`, `."key"` and `.*` (when [key] is null). */
         private fun member(base: List<Datum>, key: String?): List<Datum> {
@@ -160,9 +173,9 @@ internal class JsonPathEvaluator(private val path: JsonPath) {
                 var found = false
                 for (field in item.fields) {
                     if (key == null) {
-                        out.add(field.value)
+                        add(out, field.value)
                     } else if (field.name == key) {
-                        out.add(field.value)
+                        add(out, field.value)
                         found = true
                         break
                     }
@@ -176,18 +189,21 @@ internal class JsonPathEvaluator(private val path: JsonPath) {
 
         /** GR 11g.ii.3 and 4: `[...]` and `[*]` (when [subscripts] is null). */
         private fun elements(base: List<Datum>, subscripts: List<Subscript>?): List<Datum> {
-            val arrays = if (strict) base else wrap(base)
-            arrays.firstOrNull { it.jsonKind != JsonKind.ARRAY }?.let {
-                throw PathFailure(JsonPathSqlState.ARRAY_NOT_FOUND, "an array step on ${kind(it)}")
+            if (strict) {
+                base.firstOrNull { it.jsonKind != JsonKind.ARRAY }?.let {
+                    throw PathFailure(JsonPathSqlState.ARRAY_NOT_FOUND, "an array step on ${kind(it)}")
+                }
             }
             val out = ArrayList<Datum>()
-            for (array in arrays) {
+            for (item in base) {
                 tick()
+                // GR 7, Wrap: in lax mode an item that isn't an array is read as a one-element array. It isn't built.
+                val isArray = item.jsonKind == JsonKind.ARRAY
                 if (subscripts == null) {
-                    array.iterator().forEach { out.add(it) }
+                    if (isArray) item.iterator().forEach { add(out, it) } else add(out, item)
                     continue
                 }
-                val elements = array.iterator().asSequence().toList()
+                val elements = if (isArray) item.iterator().asSequence().toList() else listOf(item)
                 val saved = lastIndex
                 lastIndex = elements.size - 1
                 try {
@@ -206,8 +222,7 @@ internal class JsonPathEvaluator(private val path: JsonPath) {
                         val hi = minOf(to, elements.size - 1L)
                         var i = lo
                         while (i <= hi) {
-                            tick()
-                            out.add(elements[i.toInt()])
+                            add(out, elements[i.toInt()])
                             i++
                         }
                     }

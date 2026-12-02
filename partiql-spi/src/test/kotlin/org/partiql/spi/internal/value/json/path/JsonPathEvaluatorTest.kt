@@ -363,6 +363,20 @@ class JsonPathEvaluatorTest {
     }
 
     @Test
+    fun `a path that grows its sequence past the limit is a limit error`() {
+        val doubling = JsonPathReader.read("lax $" + "[0,0]".repeat(30))
+        val e = assertThrows<PRuntimeException> { JsonPathEvaluator(doubling, maxItems = 1_000).evaluate(json("1")) }
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, e.error.code())
+        // With the default limit: 1,000 subscripts read three times ask for 10^9 items.
+        val thousand = "[" + List(1_000) { "0" }.joinToString(",") + "]"
+        val e2 = assertThrows<PRuntimeException> { run("lax $" + thousand.repeat(3), json("1")) }
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, e2.error.code())
+        // A path error doesn't hide it, so ON ERROR can't either.
+        val e3 = assertThrows<PRuntimeException> { run("lax $ ? (exists($" + thousand.repeat(3) + "))", json("1")) }
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, e3.error.code())
+    }
+
+    @Test
     fun `an interrupt stops a long run`() {
         val big = Datum.jsonArray(List(10_000) { Datum.jsonScalar(Datum.integer(it)) })
         Thread.currentThread().interrupt()
