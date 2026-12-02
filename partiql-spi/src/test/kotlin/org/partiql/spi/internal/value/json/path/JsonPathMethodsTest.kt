@@ -116,6 +116,9 @@ class JsonPathMethodsTest {
             case("lax $.decimal(5, 2)", "\"1.005\"", "(1.01d5,2)"),
             case("lax $.decimal(5, 2)", "1.5e0", "(1.50d5,2)"),
             case("lax $.decimal(3, 1)", "123.4", "error 22003"),
+            case("lax $.decimal(4, 2)", "1.0449", "(1.04d4,2)"), // rounded once, not to 1.045 and then 1.05
+            case("lax $.decimal(38, 38)", "1", "error 22003"),
+            case("lax $.decimal(2, 2)", "0.995", "error 22003"), // 1.00 needs three digits
             case("lax $.decimal(5, 2)", "\"x\"", "error 22018"),
             case("lax $.decimal(5, 2)", "[]", "()"), // lax unwraps an empty array to nothing
             case("lax $.decimal(5, 2)", "{}", "error 22036"),

@@ -26,7 +26,7 @@ import java.util.IdentityHashMap
  * Each conversion is the `CAST` that the General Rule names, with SQL:2023's rules for `CAST` (Subclause 6.13), and
  * PartiQL's choices where SQL leaves one open, so `.integer()` agrees with `CAST(x AS INT)` on a number:
  * - A number with a fraction rounds half to even into `INTEGER` or `BIGINT`, and a `DOUBLE PRECISION` truncates, as
- *   PartiQL's `CAST` does (IA002). Into `DECIMAL(p, s)` it rounds half up, as PartiQL's `CAST` does.
+ *   PartiQL's `CAST` does (IA002). Into `DECIMAL(p, s)` it rounds half up once, to scale `s`.
  * - A string must be an SQL `<signed numeric literal>` after trimming spaces, such as `' -1.5e3 '`; anything else is
  *   `22018`. PartiQL's `CAST` from a string also accepts Ion forms such as `0x10`, which SQL:2023 doesn't.
  * - A datetime string must be an SQL `<unquoted date string>`, `<unquoted time string>` or
@@ -198,11 +198,11 @@ private fun toDecimal(v: Datum, precision: Int?, scale: Int?): Datum {
         scale == null -> PType.decimal(precision, 0)
         else -> PType.decimal(precision, scale)
     }
-    return try {
-        Datum.decimal(value, type.precision, type.scale)
-    } catch (e: PRuntimeException) {
-        failure(e)
-    }
+    // Round once, to the scale. Datum.decimal rounds to the precision first and then to the scale, so 1.0449 would
+    // become 1.045 and then 1.05 for DECIMAL(4, 2).
+    val rounded = value.setScale(type.scale, RoundingMode.HALF_UP)
+    if (rounded.precision() > type.precision) outOfRange(rounded, type)
+    return Datum.decimal(rounded, type.precision, type.scale)
 }
 
 /**
