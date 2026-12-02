@@ -81,6 +81,11 @@ internal object JsonPathSqlState {
  * - GR 11g.ii.3.E doesn't unwrap a subscript, so a subscript such as `$.i` must be one number.
  *
  * PostgreSQL's `jsonpath` unwraps both. The JSON type RFC follows SQL:2023 as written, so this evaluator does too.
+ *
+ * Numbers compare by their numeric values (Subclause 8.2, General Rule 2), so an exact and an approximate number
+ * compare exactly: `0.1e0` is the `DOUBLE PRECISION` value closest to 0.1, which is a little more than 0.1, so
+ * `@ == 0.1` is False for it and `@ > 0.1` is True. A PartiQL query converts both to `DOUBLE PRECISION` first, so
+ * `0.1e0 = 0.1` is true there. Path arithmetic widens to `DOUBLE PRECISION` as a query does, so `@ - 0.1 == 0` is True.
  */
 internal class JsonPathEvaluator(private val path: JsonPath, private val maxItems: Long = MAX_ITEMS) {
 
@@ -94,7 +99,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
      *
      * @throws IllegalArgumentException when a precondition fails.
      * @throws PRuntimeException only for what isn't a path error: [PError.INTERRUPTED] when the thread is interrupted,
-     * [PError.JSON_LIMIT_EXCEEDED] past [MAX_ITEMS] items, and [PError.FEATURE_NOT_SUPPORTED] for a part of the
+     * [PError.JSON_LIMIT_EXCEEDED] when a sequence would hold more than [MAX_ITEMS] items, and [PError.FEATURE_NOT_SUPPORTED] for a part of the
      * language that isn't supported yet.
      */
     fun evaluate(input: Datum, variables: Map<String, List<Datum>> = emptyMap()): JsonPathResult {
@@ -109,9 +114,9 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
 
     internal companion object {
         /**
-         * The most items one run of the path may put into its SQL/JSON sequences, counted over all its steps. Past it,
-         * [evaluate] raises [PError.JSON_LIMIT_EXCEEDED] as a [PRuntimeException], in both modes. It is not a path
-         * error, so the query operator's `ON ERROR` clause can't turn it into a default value.
+         * The most items one SQL/JSON sequence may hold while the path runs. When a step would put more into its
+         * result, [evaluate] raises [PError.JSON_LIMIT_EXCEEDED] as a [PRuntimeException], in both modes. It is not a
+         * path error, so the query operator's `ON ERROR` clause can't turn it into a default value.
          *
          * SQL:2023 sets no limit on the length of an SQL/JSON sequence (IL039 to IL041 bound only arrays, objects and
          * strings); this is a resource limit of PartiQL's, like the JSON text parser's, and the JSON type RFC makes such
@@ -121,13 +126,19 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
          * exponential number of items. `lax $[0,0][0,0]...` over `1`, with 24 steps and 125 characters, asked for 2^24
          * items and ran out of a 1 GB heap before a host's timeout could cancel it, which hurts every query in the JVM.
          *
-         * Why 10,000,000: an item read from the input costs one reference in a list (the lax array step doesn't build
-         * a wrapper array), so the limit bounds a run's lists to about 40 to 80 MB. The JSON text parser accepts at
-         * most [JsonTextParser.MAX_TEXT_LENGTH] characters, so the largest input has at most about 10,000,000 items,
-         * and a path that reads each of them once stays under it. A path that reads them several times, such as
-         * `$[*].a` over 5,000,000 objects, which counts each object and each member, can reach it.
+         * Why each sequence, not the whole run: the limit bounds memory, and work that is thrown away doesn't hold any.
+         * A filter evaluates its operands again for each item, so counting every item of the run made an ordinary
+         * semi-join such as `$.orders[*] ? (@.id == $.ids[*])` over 10,000 orders and 1,000 ids fail, though it holds
+         * about 1,000 references at a time. Long CPU work is bounded instead by the interrupt check, so a host can cancel
+         * it.
          *
-         * Raising the limit trades memory per query for longer paths over large inputs.
+         * Why 10,000,000: an item read from the input costs one reference in a list (the lax array step doesn't build
+         * a wrapper array), so one sequence takes about 40 to 80 MB at the limit. The JSON text parser accepts at most
+         * [JsonTextParser.MAX_TEXT_LENGTH] characters, so the largest input has at most about 10,000,000 items, and a
+         * step that returns each of them once stays under it. A step's input and its result are both alive while it
+         * runs, so a run holds a few such sequences at most, one per nested step.
+         *
+         * Raising the limit trades memory per query for longer sequences over large inputs.
          */
         internal const val MAX_ITEMS = 10_000_000L
     }
@@ -140,7 +151,6 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
         private var current: Datum? = null
         private var lastIndex: Int? = null
         private var visited = 0
-        private var produced = 0L
 
         private fun tick() {
             if (++visited % JsonTextParser.INTERRUPT_CHECK_INTERVAL == 0 && Thread.interrupted()) {
@@ -148,9 +158,9 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
             }
         }
 
-        /** Adds [item] to [out], counting it against [maxItems]. */
+        /** Adds [item] to [out], a step's result, which may hold at most [maxItems] items. */
         private fun add(out: MutableList<Datum>, item: Datum) {
-            if (++produced > maxItems) throw PErrors.jsonLimitExceededException("path items", MAX_ITEMS)
+            if (out.size >= maxItems) throw PErrors.jsonLimitExceededException("path sequence length", maxItems)
             tick()
             out.add(item)
         }

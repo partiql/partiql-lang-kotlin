@@ -214,6 +214,10 @@ class JsonPathEvaluatorTest {
             case("lax $[*] ? (@ > 2)", "[1,2,3]", "(3)"),
             case("lax $[*] ? (@ >= 2)", "[1,2,3]", "(2 3)"),
             case("lax $[*] ? (@ == 1.0)", "[1,1.00,1e0,2]", "(1 1.00d3,2 1.0e)"),
+            // Numbers compare by numeric value (8.2 GR 2): the double 0.1e0 is a little more than the exact 0.1.
+            case("lax $ ? (@ == 0.1)", "0.1e0", "()"),
+            case("lax $ ? (@ > 0.1)", "0.1e0", "(0.1e)"),
+            case("lax $ ? (@ - 0.1 == 0)", "0.1e0", "(0.1e)"),
             case("lax $[*] ? (@ == \"a\")", "[\"a\",\"A\",\"a \"]", "(\"a\")"),
             case("lax $[*] ? (@ < \"b\")", "[\"a\",\"B\",\"c\",\"\"]", "(\"a\" \"B\" \"\")"),
             case("lax $[*] ? (@ == true)", "[true,false,1]", "(true)"),
@@ -393,6 +397,17 @@ class JsonPathEvaluatorTest {
         assertTimeoutPreemptively(Duration.ofSeconds(30)) {
             assertEquals("(0)", run("lax $" + "[$".repeat(n) + "[0]" + "]".repeat(n), json("[0]")))
         }
+    }
+
+    @Test
+    fun `a filter that reads many operands stays under the limit`() {
+        // The limit is on each sequence: this semi-join reads about 10^7 items over the run, far over 20,000, but no
+        // sequence holds more than 10,000 at a time.
+        val orders = (0 until 10_000).joinToString(",", "[", "]") { "{\"id\":$it}" }
+        val ids = (0 until 999).joinToString(",", "[", "]") { "${it * 10}" }
+        val doc = json("{\"orders\":$orders,\"ids\":$ids}")
+        val r = JsonPathEvaluator(JsonPathReader.read("lax $.orders[*] ? (@.id == $.ids[*])"), maxItems = 20_000).evaluate(doc)
+        assertEquals(999, (r as JsonPathResult.Sequence).items.size)
     }
 
     @Test
