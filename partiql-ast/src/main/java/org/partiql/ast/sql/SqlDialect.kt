@@ -534,6 +534,15 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         if (!f.hasQualifier() && f.identifier.text.uppercase() == "COUNT" && node.args.isEmpty()) {
             return t concat "COUNT(*)"
         }
+        // Special case -- a regular, unqualified one-argument `json(x)` now reads back as the JSON(...) operator, so a
+        // call of a function named json prints with a delimited name, "json"(x), and keeps its meaning.
+        if (!f.hasQualifier() && f.identifier.isRegular && f.identifier.text.lowercase() == "json" &&
+            node.args.size == 1 && node.setq == null
+        ) {
+            t = visitIdentifier(Identifier.delimited("json"), t)
+            t = t concat list("(") { node.args }
+            return t
+        }
         // Special case -- DATE_ADD('<datetime_field>', <lhs>, <rhs>) -> DATE_ADD(<datetime_field>, <lhs>, <rhs>)
         // Special case -- DATE_DIFF('<datetime_field>', <lhs>, <rhs>) -> DATE_DIFF(<datetime_field>, <lhs>, <rhs>)
         if (!f.hasQualifier() &&

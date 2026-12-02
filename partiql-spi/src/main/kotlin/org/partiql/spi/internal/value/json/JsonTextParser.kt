@@ -14,7 +14,7 @@ import org.partiql.spi.value.Field
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
+import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 
 /**
@@ -130,23 +130,28 @@ internal object JsonTextParser {
     /**
      * Parses JSON text given as UTF-8 bytes, such as a CLOB. RFC 8259 Section 8.1 requires UTF-8, so bytes that aren't
      * valid UTF-8 are [PError.INVALID_JSON_TEXT], not replaced with U+FFFD. A UTF-16 character takes at most 3 bytes
-     * of UTF-8, so more than 3 times [MAX_TEXT_LENGTH] bytes is over the text limit before anything is decoded.
+     * of UTF-8, so more than 3 times [MAX_TEXT_LENGTH] bytes is over the text limit before anything is decoded. Below
+     * that, decoding stops at [MAX_TEXT_LENGTH] characters, so a long ASCII text is rejected without decoding it all.
      */
     @JvmStatic
     fun parseUtf8(bytes: ByteArray, uniqueKeys: Boolean): Datum {
         if (bytes.size.toLong() > 3L * MAX_TEXT_LENGTH) {
             throw limit("text length", MAX_TEXT_LENGTH)
         }
-        val text = try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes))
-                .toString()
-        } catch (e: CharacterCodingException) {
-            throw PErrors.invalidJsonTextException(Reasons.NOT_UTF8, null)
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        // UTF-8 never decodes to more characters than it has bytes, so this holds any text within the limit.
+        val out = CharBuffer.allocate(minOf(bytes.size, MAX_TEXT_LENGTH + 1))
+        val decoded = decoder.decode(ByteBuffer.wrap(bytes), out, true)
+        val flushed = if (decoded.isUnderflow) decoder.flush(out) else decoded
+        when {
+            decoded.isOverflow || flushed.isOverflow || out.position() > MAX_TEXT_LENGTH ->
+                throw limit("text length", MAX_TEXT_LENGTH)
+            decoded.isError || flushed.isError -> throw PErrors.invalidJsonTextException(Reasons.NOT_UTF8, null)
         }
-        return parse(text, uniqueKeys)
+        out.flip()
+        return parse(out.toString(), uniqueKeys)
     }
 
     /**

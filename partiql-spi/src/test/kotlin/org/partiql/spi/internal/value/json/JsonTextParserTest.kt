@@ -168,6 +168,20 @@ class JsonTextParserTest {
     }
 
     @Test
+    fun anAsciiClobOneCharacterOverTheTextLimitStopsDecodingAtTheLimit() {
+        val bytes = ByteArray(JsonTextParser.MAX_TEXT_LENGTH + 1) { 'x'.code.toByte() }
+        assertLimit("text length", assertThrows<PRuntimeException> { JsonTextParser.parseUtf8(bytes, false) }.error)
+    }
+
+    @Test
+    fun aClobAtTheTextLimitIsDecodedAndParsed() {
+        val text = "\"" + "x".repeat(JsonTextParser.MAX_TEXT_LENGTH - 2) + "\""
+        val e = assertThrows<PRuntimeException> { JsonTextParser.parseUtf8(text.toByteArray(Charsets.UTF_8), false) }.error
+        // Within the text limit, so the next limit that applies is the string length.
+        assertLimit("string length", e)
+    }
+
+    @Test
     fun aNumberOutOfRangeKeepsOnlyAShortPreviewOfTheText() {
         val e = error("1" + "0".repeat(500) + "e400")
         assertCode(PError.NUMERIC_VALUE_OUT_OF_RANGE, e)

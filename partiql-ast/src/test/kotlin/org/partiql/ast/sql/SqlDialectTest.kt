@@ -727,6 +727,31 @@ class SqlDialectTest {
 
         @JvmStatic
         fun exprCallCases() = listOf(
+            // A call of a function named json prints delimited, so it doesn't read back as JSON(...).
+            expect(
+                "\"json\"(1)",
+                exprCall(
+                    function = Identifier.of(regular("json")),
+                    args = listOf(exprLit(intNum(1))),
+                    setq = null
+                )
+            ),
+            expect(
+                "\"json\"(1)",
+                exprCall(
+                    function = Identifier.of(regular("JSON")),
+                    args = listOf(exprLit(intNum(1))),
+                    setq = null
+                )
+            ),
+            expect(
+                "json(1, 2)",
+                exprCall(
+                    function = Identifier.of(regular("json")),
+                    args = listOf(exprLit(intNum(1)), exprLit(intNum(2))),
+                    setq = null
+                )
+            ),
             expect(
                 "foo(1)",
                 exprCall(
