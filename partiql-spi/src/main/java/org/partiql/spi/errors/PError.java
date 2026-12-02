@@ -256,6 +256,8 @@ public final class PError extends Enum {
                 return "INVALID_JSON_TEXT";
             case JSON_LIMIT_EXCEEDED:
                 return "JSON_LIMIT_EXCEEDED";
+            case JSON_DUPLICATE_KEY:
+                return "JSON_DUPLICATE_KEY";
             default:
                 throw new UnsupportedCodeException(code);
         }
@@ -746,14 +748,15 @@ public final class PError extends Enum {
     /**
      * <p>
      * This is a runtime error where a string that should hold JSON text does not, as SQL:2023 (ISO/IEC 9075-2)
-     * Subclause 9.42, "Parsing JSON text", and RFC 8259 define it (data exception 22032, invalid JSON text). It is also
-     * raised for a repeated key when the parse asks for unique keys. In permissive mode it gives MISSING.
+     * Subclause 9.42, "Parsing JSON text", and RFC 8259 define it (data exception 22032, invalid JSON text). A
+     * repeated key when the parse asks for unique keys is {@link #JSON_DUPLICATE_KEY} instead. In permissive mode it
+     * gives MISSING.
      * </p>
      * <p>
      * Potentially available properties:
      * <ul>
      * <li><b>REASON</b> ({@link String}): What is wrong with the text.</li>
-     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text where the problem was found.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text where the problem was found, starting at 0.</li>
      * </ul>
      * </p>
      * <p>
@@ -780,4 +783,22 @@ public final class PError extends Enum {
      * </p>
      */
     public static final int JSON_LIMIT_EXCEEDED = 31;
+
+    /**
+     * <p>
+     * This is a runtime error where JSON text repeats a key in an object, and the parse asks for unique keys, as with
+     * {@code JSON(text WITH UNIQUE KEYS)} (SQL:2023 Subclause 9.42, data exception 22037, non-unique keys in a JSON
+     * object). In permissive mode it gives MISSING, like invalid JSON text.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text of the repeated key, starting at 0.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>JSON text repeats a key at offset [offset], which WITH UNIQUE KEYS does not allow.</code>
+     * </p>
+     */
+    public static final int JSON_DUPLICATE_KEY = 32;
 }

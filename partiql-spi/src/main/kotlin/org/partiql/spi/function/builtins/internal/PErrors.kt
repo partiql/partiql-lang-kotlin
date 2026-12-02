@@ -26,6 +26,15 @@ internal object PErrors {
     }
 
     /**
+     * @see PError.JSON_DUPLICATE_KEY
+     */
+    fun jsonDuplicateKeyException(offset: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>()
+        if (offset != null && offset >= 0) properties["OFFSET"] = offset
+        return PRuntimeException(PError(PError.JSON_DUPLICATE_KEY, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties))
+    }
+
+    /**
      * @see PError.FEATURE_NOT_SUPPORTED
      */
     fun featureNotSupportedException(featureName: String): PRuntimeException {

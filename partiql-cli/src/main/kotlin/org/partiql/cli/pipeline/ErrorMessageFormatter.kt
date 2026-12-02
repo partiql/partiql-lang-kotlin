@@ -47,6 +47,7 @@ object ErrorMessageFormatter {
             ErrorCodeString.INVALID_WINDOW_FUNCTION -> invalidWindowFunction(error)
             ErrorCodeString.INVALID_JSON_TEXT -> invalidJsonText(error)
             ErrorCodeString.JSON_LIMIT_EXCEEDED -> jsonLimitExceeded(error)
+            ErrorCodeString.JSON_DUPLICATE_KEY -> jsonDuplicateKey(error)
             ErrorCodeString.ALL -> "INTERNAL ERROR: This should never have occurred."
             null -> "Unrecognized error code received: ${error.code()}"
         }
@@ -205,12 +206,28 @@ object ErrorMessageFormatter {
     }
 
     /**
+     * @see PError.JSON_DUPLICATE_KEY
+     */
+    private fun jsonDuplicateKey(error: PError): String {
+        val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
+        val offsetStr = prepare(offset?.toString(), " at offset ")
+        return "JSON text repeats a key$offsetStr, which WITH UNIQUE KEYS does not allow."
+    }
+
+    /**
      * @see PError.NOT_IMPLEMENTED
      */
     private fun notImplemented(error: PError): String {
         val feature = error.getOrNull("FEATURE", String::class.java)
         val featureStr = prepare(feature, " ")
         return "Not implemented.$featureStr"
+    }
+
+    // A list of accepted types holds a string or binary type at its default length, which isn't a limit, so the
+    // message shows only the type's name: CHAR, not CHAR(1).
+    private fun PType.withoutLength(): String = when (code()) {
+        PType.CHAR, PType.VARCHAR, PType.CLOB, PType.BLOB -> name()
+        else -> toString()
     }
 
     /**
@@ -221,7 +238,7 @@ object ErrorMessageFormatter {
         val actualType = error.getOrNull("ACTUAL_TYPE", PType::class.java)
         val expectedTypesStr = when (expectedTypes.isNullOrEmpty()) {
             true -> ""
-            false -> " Expected types: $expectedTypes."
+            false -> " Expected types: ${expectedTypes.map { it.withoutLength() }}."
         }
         val actualTypeStr = prepare(actualType.toString(), " Received: ", ".")
         return "Type mismatch.$expectedTypesStr$actualTypeStr"

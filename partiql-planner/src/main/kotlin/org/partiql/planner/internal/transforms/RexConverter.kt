@@ -39,6 +39,7 @@ import org.partiql.ast.expr.ExprError
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonParse
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -1044,6 +1045,16 @@ internal object RexConverter {
             // Call
             val call = call(FunctionUtils.OP_POSITION, arg0, arg1)
             return rex(type, call)
+        }
+
+        /**
+         * JSON(<arg0> [WITH UNIQUE KEYS]), lowered to a hidden function that returns a value of type JSON.
+         */
+        @Suppress("DEPRECATION")
+        override fun visitExprJsonParse(node: ExprJsonParse, ctx: Env): Rex {
+            val arg0 = visitExprCoerce(node.value, ctx)
+            val fn = if (node.isUniqueKeys) FunctionUtils.OP_JSON_UNIQUE_KEYS else FunctionUtils.OP_JSON
+            return rex(CompilerType(PType.json()), call(fn, arg0))
         }
 
         /**

@@ -72,6 +72,7 @@ import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PErrorListener
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.errors.Severity
+import org.partiql.spi.function.FnOverload
 import org.partiql.spi.types.PType
 import org.partiql.spi.types.PTypeField
 import org.partiql.spi.value.Datum
@@ -247,6 +248,24 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             listener.report(problem)
             return rex(CompilerType(type, isMissingValue = true), rexOpErr(problem))
         }
+
+        /**
+         * A call that matches no overload is a warning, so the query still plans and gives MISSING or an error at
+         * runtime. `JSON(...)` with an argument whose type is known and isn't a string is a compile error instead, as
+         * the JSON type RFC (partiql/partiql-lang#107, "Parsing JSON text") says. It is reported as TYPE_UNEXPECTED,
+         * with the string types `JSON(...)` accepts, because the user wrote `JSON(...)`, not a call of a function.
+         */
+        fun typeMismatch(id: Identifier, argTypes: List<PType>, candidates: List<FnOverload>?): PError {
+            val isJsonParse = !id.hasQualifier() && id.getIdentifier().getText() in FunctionUtils.JSON_PARSE_FUNCTIONS
+            return if (isJsonParse) {
+                PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES, Severity.ERROR())
+            } else {
+                PErrors.functionTypeMismatch(null, id, argTypes, candidates)
+            }
+        }
+
+        /** The types `JSON(...)` accepts for its text. */
+        private val JSON_TEXT_TYPES: List<PType> = listOf(PType.character(), PType.varchar(), PType.clob(), PType.string())
     }
 
     /**
@@ -1447,7 +1466,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                 )
                 is ScalarRoutineResolution.TypeMismatch -> errorRexAndReport(
                     _listener,
-                    PErrors.functionTypeMismatch(null, node.identifier, argTypes, resolution.candidates),
+                    typeMismatch(node.identifier, argTypes, resolution.candidates),
                 )
                 is ScalarRoutineResolution.Ambiguous -> errorRexAndReport(
                     _listener,

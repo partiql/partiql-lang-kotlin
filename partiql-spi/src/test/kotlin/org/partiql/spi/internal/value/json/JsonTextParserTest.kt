@@ -11,6 +11,7 @@ import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonKind
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @Suppress("DEPRECATION")
 class JsonTextParserTest {
@@ -151,7 +152,43 @@ class JsonTextParserTest {
         assertEquals(JsonTextParser.Reasons.INVALID_ESCAPE, reason("\"\\x\""))
         assertEquals(JsonTextParser.Reasons.CONTROL_CHARACTER, reason("[\"a\u0001b\"]"))
         assertEquals(JsonTextParser.Reasons.COMMENT, reason("/* c */ 1"))
-        assertEquals(JsonTextParser.Reasons.REPEATED_KEY, reason("{\"a\": 1, \"a\": 2}", uniqueKeys = true))
+    }
+
+    @Test
+    fun clobBytesAreDecodedStrictlyAsUtf8() {
+        assertEquals("STRING(\u00e9)", render(JsonTextParser.parseUtf8("\"\u00e9\"".toByteArray(Charsets.UTF_8), false)))
+        val e = assertThrows<PRuntimeException> { JsonTextParser.parseUtf8(byteArrayOf(0x22, 0xFF.toByte(), 0xC0.toByte(), 0x22), false) }.error
+        assertCode(PError.INVALID_JSON_TEXT, e)
+        assertEquals(JsonTextParser.Reasons.NOT_UTF8, e.getOrNull("REASON", String::class.java))
+    }
+
+    @Test
+    fun clobBytesOverTheTextLimitAreRejectedBeforeDecoding() {
+        val e = assertThrows<PRuntimeException> { JsonTextParser.parseUtf8(ByteArray(3 * JsonTextParser.MAX_TEXT_LENGTH + 1), false) }.error
+        assertLimit("text length", e)
+    }
+
+    @Test
+    fun anAsciiClobOneCharacterOverTheTextLimitStopsDecodingAtTheLimit() {
+        val bytes = ByteArray(JsonTextParser.MAX_TEXT_LENGTH + 1) { 'x'.code.toByte() }
+        assertLimit("text length", assertThrows<PRuntimeException> { JsonTextParser.parseUtf8(bytes, false) }.error)
+    }
+
+    @Test
+    fun aClobAtTheTextLimitIsDecodedAndParsed() {
+        val text = "\"" + "x".repeat(JsonTextParser.MAX_TEXT_LENGTH - 2) + "\""
+        val e = assertThrows<PRuntimeException> { JsonTextParser.parseUtf8(text.toByteArray(Charsets.UTF_8), false) }.error
+        // Within the text limit, so the next limit that applies is the string length.
+        assertLimit("string length", e)
+    }
+
+    @Test
+    fun aNumberOutOfRangeKeepsOnlyAShortPreviewOfTheText() {
+        val e = error("1" + "0".repeat(500) + "e400")
+        assertCode(PError.NUMERIC_VALUE_OUT_OF_RANGE, e)
+        val value = e.getOrNull("VALUE", String::class.java)!!
+        assertEquals(JsonTextParser.MAX_NUMBER_PREVIEW_LENGTH, value.length)
+        assertTrue(value.startsWith("1000") && value.endsWith("..."), "VALUE is $value")
     }
 
     @Test
@@ -175,8 +212,10 @@ class JsonTextParserTest {
 
     @Test
     fun withUniqueKeysARepeatedKeyIsInvalid() {
-        assertCode(PError.INVALID_JSON_TEXT, error("""{"a": 1, "a": 2}""", uniqueKeys = true))
-        assertCode(PError.INVALID_JSON_TEXT, error("""[{"x": {"a": 1, "a": 2}}]""", uniqueKeys = true))
+        val top = error("""{"a": 1, "a": 2}""", uniqueKeys = true)
+        assertCode(PError.JSON_DUPLICATE_KEY, top)
+        assertEquals(9L, top.getOrNull("OFFSET", java.lang.Long::class.java)?.toLong())
+        assertCode(PError.JSON_DUPLICATE_KEY, error("""[{"x": {"a": 1, "a": 2}}]""", uniqueKeys = true))
     }
 
     @Test

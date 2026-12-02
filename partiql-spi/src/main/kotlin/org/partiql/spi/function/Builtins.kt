@@ -198,6 +198,9 @@ internal object Builtins {
         FnLike,
         FnLikeEscape,
 
+        FnJsonParse.JSON,
+        FnJsonParse.JSON_UNIQUE_KEYS,
+
         FnLower,
 
         FnLt,

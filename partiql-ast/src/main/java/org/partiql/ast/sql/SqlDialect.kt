@@ -74,6 +74,7 @@ import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonParse
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -533,6 +534,15 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         if (!f.hasQualifier() && f.identifier.text.uppercase() == "COUNT" && node.args.isEmpty()) {
             return t concat "COUNT(*)"
         }
+        // Special case -- a regular, unqualified one-argument `json(x)` now reads back as the JSON(...) operator, so a
+        // call of a function named json prints with a delimited name, "json"(x), and keeps its meaning.
+        if (!f.hasQualifier() && f.identifier.isRegular && f.identifier.text.lowercase() == "json" &&
+            node.args.size == 1 && node.setq == null
+        ) {
+            t = visitIdentifier(Identifier.delimited("json"), t)
+            t = t concat list("(") { node.args }
+            return t
+        }
         // Special case -- DATE_ADD('<datetime_field>', <lhs>, <rhs>) -> DATE_ADD(<datetime_field>, <lhs>, <rhs>)
         // Special case -- DATE_DIFF('<datetime_field>', <lhs>, <rhs>) -> DATE_DIFF(<datetime_field>, <lhs>, <rhs>)
         if (!f.hasQualifier() &&
@@ -728,6 +738,22 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         t = visitExprWrapped(node.lhs, t)
         t = t concat " IN "
         t = visitExprWrapped(node.rhs, t)
+        t = t concat ")"
+        return t
+    }
+
+    /**
+     * `JSON(value)`, or `JSON(value WITH UNIQUE KEYS)`. `FORMAT JSON` is the default and only format, so it is not
+     * printed.
+     */
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonParse(node: ExprJsonParse, tail: SqlBlock): SqlBlock {
+        var t = tail
+        t = t concat "JSON("
+        t = visitExprWrapped(node.value, t)
+        if (node.isUniqueKeys) {
+            t = t concat " WITH UNIQUE KEYS"
+        }
         t = t concat ")"
         return t
     }

@@ -33,6 +33,7 @@ import org.partiql.ast.Ast.exprCoalesce
 import org.partiql.ast.Ast.exprExtract
 import org.partiql.ast.Ast.exprInCollection
 import org.partiql.ast.Ast.exprIsType
+import org.partiql.ast.Ast.exprJsonParse
 import org.partiql.ast.Ast.exprLike
 import org.partiql.ast.Ast.exprLit
 import org.partiql.ast.Ast.exprMap
@@ -726,6 +727,31 @@ class SqlDialectTest {
 
         @JvmStatic
         fun exprCallCases() = listOf(
+            // A call of a function named json prints delimited, so it doesn't read back as JSON(...).
+            expect(
+                "\"json\"(1)",
+                exprCall(
+                    function = Identifier.of(regular("json")),
+                    args = listOf(exprLit(intNum(1))),
+                    setq = null
+                )
+            ),
+            expect(
+                "\"json\"(1)",
+                exprCall(
+                    function = Identifier.of(regular("JSON")),
+                    args = listOf(exprLit(intNum(1))),
+                    setq = null
+                )
+            ),
+            expect(
+                "json(1, 2)",
+                exprCall(
+                    function = Identifier.of(regular("json")),
+                    args = listOf(exprLit(intNum(1)), exprLit(intNum(2))),
+                    setq = null
+                )
+            ),
             expect(
                 "foo(1)",
                 exprCall(
@@ -1221,6 +1247,21 @@ class SqlDialectTest {
                     lhs = v("x"),
                     rhs = v("y")
                 )
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON(x)",
+                exprJsonParse(value = v("x"), uniqueKeys = false)
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON(x WITH UNIQUE KEYS)",
+                exprJsonParse(value = v("x"), uniqueKeys = true)
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON('{\"a\": 1}')",
+                exprJsonParse(value = exprLit(string("{\"a\": 1}")), uniqueKeys = false)
             ),
             expect(
                 "TRIM(x)",

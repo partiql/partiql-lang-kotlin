@@ -36,6 +36,7 @@ import org.partiql.ast.expr.ExprMissingPredicate;
 import org.partiql.ast.expr.ExprNullPredicate;
 import org.partiql.ast.expr.ExprBoolTest;
 import org.partiql.ast.expr.ExprIsType;
+import org.partiql.ast.expr.ExprJsonParse;
 import org.partiql.ast.expr.ExprLike;
 import org.partiql.ast.expr.ExprLit;
 import org.partiql.ast.expr.ExprMatch;
@@ -552,6 +553,14 @@ public abstract class AstVisitor<R, C> {
     }
 
     public R visitExprTrim(ExprTrim node, C ctx) {
+        return defaultVisit(node, ctx);
+    }
+
+    /**
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    public R visitExprJsonParse(ExprJsonParse node, C ctx) {
         return defaultVisit(node, ctx);
     }
 

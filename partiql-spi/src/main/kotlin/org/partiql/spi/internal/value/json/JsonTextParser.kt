@@ -13,6 +13,9 @@ import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 
 /**
  * Reads JSON text into an SQL/JSON item, a value of type JSON, following "Parsing JSON text" in the JSON type RFC
@@ -35,15 +38,16 @@ import java.math.BigInteger
  * - **A lone surrogate.** Jackson accepts one. The RFC doesn't specify it yet, so the reader raises
  *   [PError.FEATURE_NOT_SUPPORTED].
  * - **`WITH UNIQUE KEYS`.** Jackson keeps repeated keys by default. With unique keys, the reader rejects a repeated
- *   key in any object.
+ *   key in any object with [PError.JSON_DUPLICATE_KEY].
  * - **Limits.** All five limits, the `MAX_` constants, are the reader's own checks, so they are the same whichever
  *   Jackson version a host loads. The whole-text limit, which Jackson doesn't have, is checked before Jackson reads
  *   the text. Jackson's own limits are the same or larger, so they only act as a backstop; when one of them
  *   fires first, the error still names this parser's limit and value.
  *
- * **Memory.** The item is built in full, as a tree of [Datum]s, and takes roughly 28 bytes of heap per character of
- * text: about 550 MB for a text at [MAX_TEXT_LENGTH]. `JSON(...)` parses once per row, so a query over many large
- * texts multiplies that.
+ * **Memory.** The item is built in full, as a tree of [Datum]s. It takes about 16 to 45 bytes of heap per character
+ * of text, depending on its shape: an array of numbers about 27, and an array of empty strings, the worst case
+ * measured, about 45. At [MAX_TEXT_LENGTH] that is up to about 900 MB for one value, not counting the text itself.
+ * `JSON(...)` parses once per row, so a query over many large texts multiplies that.
  */
 internal object JsonTextParser {
 
@@ -58,6 +62,9 @@ internal object JsonTextParser {
 
     /** A key longer than this, in characters, is rejected. */
     internal const val MAX_KEY_LENGTH = 50_000
+
+    /** The most characters of an out-of-range number kept in its error: the number itself, or a cut with "...". */
+    internal const val MAX_NUMBER_PREVIEW_LENGTH = 32
 
     /** A text longer than this, in characters, is rejected before it is parsed. */
     internal const val MAX_TEXT_LENGTH = 20_000_000
@@ -74,7 +81,8 @@ internal object JsonTextParser {
      *
      * Errors are raised as a [PRuntimeException] with one of these codes:
      *
-     * - [PError.INVALID_JSON_TEXT]: not JSON text, or a repeated key with [uniqueKeys].
+     * - [PError.INVALID_JSON_TEXT]: not JSON text.
+     * - [PError.JSON_DUPLICATE_KEY]: a repeated key in an object, with [uniqueKeys].
      * - [PError.JSON_LIMIT_EXCEEDED]: over one of the limits.
      * - [PError.NUMERIC_VALUE_OUT_OF_RANGE]: a number too large for `DOUBLE PRECISION`, such as `1e400`.
      * - [PError.FEATURE_NOT_SUPPORTED]: a lone surrogate.
@@ -114,12 +122,39 @@ internal object JsonTextParser {
         const val INVALID_ESCAPE = "an invalid escape in a string"
         const val CONTROL_CHARACTER = "a control character in a string must be escaped"
         const val COMMENT = "comments are not allowed in JSON text"
-        const val REPEATED_KEY = "a key is repeated, and unique keys were asked for"
+        const val NOT_UTF8 = "the text is not valid UTF-8"
 
         val ALL = setOf(
             NOT_JSON, ENDS_EARLY, MORE_TEXT, UNEXPECTED_CHARACTER, KEY_NOT_A_STRING, INVALID_NUMBER, INVALID_ESCAPE,
-            CONTROL_CHARACTER, COMMENT, REPEATED_KEY,
+            CONTROL_CHARACTER, COMMENT, NOT_UTF8,
         )
+    }
+
+    /**
+     * Parses JSON text given as UTF-8 bytes, such as a CLOB. RFC 8259 Section 8.1 requires UTF-8, so bytes that aren't
+     * valid UTF-8 are [PError.INVALID_JSON_TEXT], not replaced with U+FFFD. A UTF-16 character takes at most 3 bytes
+     * of UTF-8, so more than 3 times [MAX_TEXT_LENGTH] bytes is over the text limit before anything is decoded. Below
+     * that, decoding stops at [MAX_TEXT_LENGTH] characters, so a long ASCII text is rejected without decoding it all.
+     */
+    @JvmStatic
+    fun parseUtf8(bytes: ByteArray, uniqueKeys: Boolean): Datum {
+        if (bytes.size.toLong() > 3L * MAX_TEXT_LENGTH) {
+            throw limit("text length", MAX_TEXT_LENGTH)
+        }
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        // UTF-8 never decodes to more characters than it has bytes, so this holds any text within the limit.
+        val out = CharBuffer.allocate(minOf(bytes.size, MAX_TEXT_LENGTH + 1))
+        val decoded = decoder.decode(ByteBuffer.wrap(bytes), out, true)
+        val flushed = if (decoded.isUnderflow) decoder.flush(out) else decoded
+        when {
+            decoded.isOverflow || flushed.isOverflow || out.position() > MAX_TEXT_LENGTH ->
+                throw limit("text length", MAX_TEXT_LENGTH)
+            decoded.isError || flushed.isError -> throw PErrors.invalidJsonTextException(Reasons.NOT_UTF8, null)
+        }
+        out.flip()
+        return parse(out.toString(), uniqueKeys)
     }
 
     /**
@@ -195,7 +230,7 @@ internal object JsonTextParser {
                         checkSurrogates(key)
                         val container = stack[stack.size - 1]
                         if (container.keys != null && !container.keys.add(key)) {
-                            throw invalid(Reasons.REPEATED_KEY)
+                            throw PErrors.jsonDuplicateKeyException(parser.tokenLocation?.charOffset)
                         }
                         container.key = key
                         null
@@ -257,7 +292,13 @@ internal object JsonTextParser {
             if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
                 val d = text.toDouble()
                 if (d.isInfinite()) {
-                    throw PErrors.numericValueOutOfRangeException(text, PType.doublePrecision())
+                    // Only a short preview of the number goes into the error, which may end up in a host's logs.
+                    val preview = if (text.length <= MAX_NUMBER_PREVIEW_LENGTH) {
+                        text
+                    } else {
+                        text.substring(0, MAX_NUMBER_PREVIEW_LENGTH - "...".length) + "..."
+                    }
+                    throw PErrors.numericValueOutOfRangeException(preview, PType.doublePrecision())
                 }
                 return Datum.doublePrecision(d) // a number too close to zero, such as 1e-400, is 0.0
             }

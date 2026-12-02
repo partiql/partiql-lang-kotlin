@@ -55,6 +55,9 @@ public final class org/partiql/ast/Ast {
 	public static final fun exprExtract (Lorg/partiql/ast/DatetimeField;Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprExtract;
 	public static final fun exprInCollection (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprInCollection;
 	public static final fun exprIsType (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/DataType;Z)Lorg/partiql/ast/expr/ExprIsType;
+	public static final fun exprJsonParse (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonParse;
+	public static final fun exprJsonParse (Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprJsonParse;
+	public static synthetic fun exprJsonParse$default (Lorg/partiql/ast/expr/Expr;ZILjava/lang/Object;)Lorg/partiql/ast/expr/ExprJsonParse;
 	public static final fun exprLike (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprLike;
 	public static final fun exprLike (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprLike;
 	public static synthetic fun exprLike$default (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;ZILjava/lang/Object;)Lorg/partiql/ast/expr/ExprLike;
@@ -306,6 +309,8 @@ public abstract class org/partiql/ast/AstRewriter : org/partiql/ast/AstVisitor {
 	public fun visitExprInCollection (Lorg/partiql/ast/expr/ExprInCollection;Ljava/lang/Object;)Lorg/partiql/ast/AstNode;
 	public synthetic fun visitExprIsType (Lorg/partiql/ast/expr/ExprIsType;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprIsType (Lorg/partiql/ast/expr/ExprIsType;Ljava/lang/Object;)Lorg/partiql/ast/AstNode;
+	public synthetic fun visitExprJsonParse (Lorg/partiql/ast/expr/ExprJsonParse;Ljava/lang/Object;)Ljava/lang/Object;
+	public fun visitExprJsonParse (Lorg/partiql/ast/expr/ExprJsonParse;Ljava/lang/Object;)Lorg/partiql/ast/AstNode;
 	public synthetic fun visitExprLike (Lorg/partiql/ast/expr/ExprLike;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprLike (Lorg/partiql/ast/expr/ExprLike;Ljava/lang/Object;)Lorg/partiql/ast/AstNode;
 	public synthetic fun visitExprLit (Lorg/partiql/ast/expr/ExprLit;Ljava/lang/Object;)Ljava/lang/Object;
@@ -533,6 +538,7 @@ public abstract class org/partiql/ast/AstVisitor {
 	public fun visitExprExtract (Lorg/partiql/ast/expr/ExprExtract;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprInCollection (Lorg/partiql/ast/expr/ExprInCollection;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprIsType (Lorg/partiql/ast/expr/ExprIsType;Ljava/lang/Object;)Ljava/lang/Object;
+	public fun visitExprJsonParse (Lorg/partiql/ast/expr/ExprJsonParse;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprLike (Lorg/partiql/ast/expr/ExprLike;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprLit (Lorg/partiql/ast/expr/ExprLit;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprMap (Lorg/partiql/ast/expr/ExprMap;Ljava/lang/Object;)Ljava/lang/Object;
@@ -2614,6 +2620,24 @@ public class org/partiql/ast/expr/ExprIsType$Builder {
 	public fun value (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprIsType$Builder;
 }
 
+public final class org/partiql/ast/expr/ExprJsonParse : org/partiql/ast/expr/Expr {
+	public fun <init> (Lorg/partiql/ast/expr/Expr;Z)V
+	public fun accept (Lorg/partiql/ast/AstVisitor;Ljava/lang/Object;)Ljava/lang/Object;
+	public static fun builder ()Lorg/partiql/ast/expr/ExprJsonParse$Builder;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getChildren ()Ljava/util/List;
+	public fun getValue ()Lorg/partiql/ast/expr/Expr;
+	public fun hashCode ()I
+	public fun isUniqueKeys ()Z
+}
+
+public class org/partiql/ast/expr/ExprJsonParse$Builder {
+	public fun build ()Lorg/partiql/ast/expr/ExprJsonParse;
+	public fun toString ()Ljava/lang/String;
+	public fun uniqueKeys (Z)Lorg/partiql/ast/expr/ExprJsonParse$Builder;
+	public fun value (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonParse$Builder;
+}
+
 public final class org/partiql/ast/expr/ExprLike : org/partiql/ast/expr/Expr {
 	public fun <init> (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)V
 	public fun accept (Lorg/partiql/ast/AstVisitor;Ljava/lang/Object;)Ljava/lang/Object;
@@ -3706,6 +3730,8 @@ public abstract class org/partiql/ast/sql/SqlDialect : org/partiql/ast/AstVisito
 	public fun visitExprInCollection (Lorg/partiql/ast/expr/ExprInCollection;Lorg/partiql/ast/sql/SqlBlock;)Lorg/partiql/ast/sql/SqlBlock;
 	public synthetic fun visitExprIsType (Lorg/partiql/ast/expr/ExprIsType;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprIsType (Lorg/partiql/ast/expr/ExprIsType;Lorg/partiql/ast/sql/SqlBlock;)Lorg/partiql/ast/sql/SqlBlock;
+	public synthetic fun visitExprJsonParse (Lorg/partiql/ast/expr/ExprJsonParse;Ljava/lang/Object;)Ljava/lang/Object;
+	public fun visitExprJsonParse (Lorg/partiql/ast/expr/ExprJsonParse;Lorg/partiql/ast/sql/SqlBlock;)Lorg/partiql/ast/sql/SqlBlock;
 	public synthetic fun visitExprLike (Lorg/partiql/ast/expr/ExprLike;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun visitExprLike (Lorg/partiql/ast/expr/ExprLike;Lorg/partiql/ast/sql/SqlBlock;)Lorg/partiql/ast/sql/SqlBlock;
 	public synthetic fun visitExprLit (Lorg/partiql/ast/expr/ExprLit;Ljava/lang/Object;)Ljava/lang/Object;

@@ -62,6 +62,7 @@ import org.partiql.ast.Ast.exprError
 import org.partiql.ast.Ast.exprExtract
 import org.partiql.ast.Ast.exprInCollection
 import org.partiql.ast.Ast.exprIsType
+import org.partiql.ast.Ast.exprJsonParse
 import org.partiql.ast.Ast.exprLike
 import org.partiql.ast.Ast.exprLit
 import org.partiql.ast.Ast.exprMatch
@@ -498,16 +499,16 @@ internal class PartiQLParserDefault : PartiQLParser {
             var format: String? = null
             ctx.explainOption().forEach { option ->
                 val parameter = try {
-                    ExplainParameters.valueOf(option.param.text.uppercase())
+                    ExplainParameters.valueOf(option.param.start.text.uppercase())
                 } catch (ex: java.lang.IllegalArgumentException) {
-                    throw error(option.param, "Unknown EXPLAIN parameter.", ex)
+                    throw error(option.param.start, "Unknown EXPLAIN parameter.", ex)
                 }
                 when (parameter) {
                     ExplainParameters.TYPE -> {
-                        type = parameter.getCompliantString(type, option.value)
+                        type = parameter.getCompliantString(type, option.value.start)
                     }
                     ExplainParameters.FORMAT -> {
-                        format = parameter.getCompliantString(format, option.value)
+                        format = parameter.getCompliantString(format, option.value.start)
                     }
                 }
             }
@@ -1992,6 +1993,16 @@ internal class PartiQLParserDefault : PartiQLParser {
             }
             val source = visitExpr(ctx.expr())
             exprExtract(field, source)
+        }
+
+        /**
+         * `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`. `FORMAT JSON` is the default and only format, so it
+         * is not kept.
+         */
+        @Suppress("DEPRECATION")
+        override fun visitJsonParse(ctx: GeneratedParser.JsonParseContext) = translate(ctx) {
+            val uniqueKeys = ctx.uniqueness?.type == GeneratedParser.WITH
+            exprJsonParse(visitExpr(ctx.expr()), uniqueKeys)
         }
 
         override fun visitTrimFunction(ctx: GeneratedParser.TrimFunctionContext) = translate(ctx) {

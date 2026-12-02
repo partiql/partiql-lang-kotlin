@@ -32,6 +32,7 @@ import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonParse
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -438,6 +439,16 @@ public abstract class AstRewriter<C> : AstVisitor<AstNode, C>() {
         val length = node.length?.let { visitExpr(it, ctx) as Expr? }
         return if (value !== node.value || start !== node.start || length !== node.length) {
             ExprSubstring(value, start, length)
+        } else {
+            node
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonParse(node: ExprJsonParse, ctx: C): AstNode {
+        val value = visitExpr(node.value, ctx) as Expr
+        return if (value !== node.value) {
+            ExprJsonParse(value, node.isUniqueKeys)
         } else {
             node
         }

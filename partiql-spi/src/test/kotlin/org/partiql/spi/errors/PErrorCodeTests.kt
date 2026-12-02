@@ -48,6 +48,7 @@ class PErrorCodeTests {
             "INVALID_WINDOW_FUNCTION" to 29,
             "INVALID_JSON_TEXT" to 30,
             "JSON_LIMIT_EXCEEDED" to 31,
+            "JSON_DUPLICATE_KEY" to 32,
         )
 
         // Preparation

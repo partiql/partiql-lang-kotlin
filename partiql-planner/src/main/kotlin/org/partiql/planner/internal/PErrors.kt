@@ -195,11 +195,12 @@ internal object PErrors {
     internal fun typeUnexpected(
         location: SourceLocation?,
         actualType: PType?,
-        expectedTypes: List<PType?>?
+        expectedTypes: List<PType?>?,
+        severity: Severity = Severity.WARNING(),
     ): PError {
         return PError(
             PError.TYPE_UNEXPECTED,
-            Severity.WARNING(),
+            severity,
             PErrorKind.SEMANTIC(),
             location,
             mapOf("ACTUAL_TYPE" to actualType, "EXPECTED_TYPES" to expectedTypes)
