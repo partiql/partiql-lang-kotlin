@@ -3,6 +3,7 @@ package org.partiql.spi.internal.value.json.path
 import org.antlr.v4.runtime.BaseErrorListener
 import org.antlr.v4.runtime.CharStreams
 import org.antlr.v4.runtime.CommonTokenStream
+import org.antlr.v4.runtime.ParserRuleContext
 import org.antlr.v4.runtime.RecognitionException
 import org.antlr.v4.runtime.Recognizer
 import org.antlr.v4.runtime.Token
@@ -161,12 +162,27 @@ internal object JsonPathReader {
     }
 
     private fun readPath(text: String): JsonPath {
-        val lexer = JsonPathLexer(CharStreams.fromString(text))
+        // A path string can be as long as the query allows, so the lexer and the parser check for a thread interrupt,
+        // as JsonTextParser and partiql-parser do: planning is cancelled by interrupting the thread.
+        val lexer = object : JsonPathLexer(CharStreams.fromString(text)) {
+            private var count = 0
+            override fun nextToken(): Token {
+                if (++count % JsonTextParser.INTERRUPT_CHECK_INTERVAL == 0 && Thread.interrupted()) {
+                    throw PErrors.interruptedException()
+                }
+                return super.nextToken()
+            }
+        }
         lexer.removeErrorListeners()
         val tokens = CommonTokenStream(lexer)
         tokens.fill()
         checkTokens(tokens.tokens)
-        val parser = JsonPathParser(tokens)
+        val parser = object : JsonPathParser(tokens) {
+            override fun enterRule(localctx: ParserRuleContext?, state: Int, ruleIndex: Int) {
+                if (Thread.interrupted()) throw PErrors.interruptedException()
+                super.enterRule(localctx, state, ruleIndex)
+            }
+        }
         parser.removeErrorListeners()
         parser.addErrorListener(ErrorListener)
         val tree = parser.path()

@@ -70,7 +70,7 @@ internal object JsonTextParser {
     internal const val MAX_TEXT_LENGTH = 20_000_000
 
     /** How many tokens are read between two checks for an interrupt. */
-    private const val INTERRUPT_CHECK_INTERVAL = 4_096
+    internal const val INTERRUPT_CHECK_INTERVAL = 4_096
 
     /**
      * Types a number as the PartiQL literal written the same way: `DOUBLE PRECISION` with an exponent, `DECIMAL` with a

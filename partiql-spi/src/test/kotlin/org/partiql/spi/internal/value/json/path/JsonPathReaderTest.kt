@@ -181,6 +181,20 @@ class JsonPathReaderTest {
     }
 
     @Test
+    fun `an interrupt stops reading a long path`() {
+        val long = "lax 1" + " + 1".repeat(200_000)
+        for (text in listOf(long, "lax $" + ".a".repeat(10))) {
+            Thread.currentThread().interrupt()
+            try {
+                val e = assertThrows<PRuntimeException> { JsonPathReader.read(text) }
+                assertEquals(PError.INTERRUPTED, e.error.code(), text.take(20))
+            } finally {
+                Thread.interrupted()
+            }
+        }
+    }
+
+    @Test
     fun `a plan-time error keeps the original, with its stack trace`() {
         val e = assertThrows<PRuntimeException> { JsonPathReader.read("lax " + "1".repeat(1_001)) }
         assertIs<PRuntimeException>(e.suppressed.single())
