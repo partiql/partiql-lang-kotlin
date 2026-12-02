@@ -168,7 +168,7 @@ internal object JsonPathPrinter {
         is ItemMethod.DatetimeWithPrecision -> m.kind.name.lowercase() + "(" + (m.precision?.toString() ?: "") + ")"
     }
 
-    /** A literal prints as its type and value, such as `(decimal(2,1) 1.5)` or `(string "a")`. */
+    /** A literal prints as its type and value, such as `(decimal(2, 1) 1.5)` or `(string "a")`. */
     private fun StringBuilder.literal(item: Datum) {
         if (item.jsonKind == JsonKind.NULL) {
             append("null")
@@ -182,7 +182,8 @@ internal object JsonPathPrinter {
             PType.INTEGER -> append(v.int)
             PType.BIGINT -> append(v.long)
             PType.DOUBLE -> append(v.double)
-            else -> append(v.bigDecimal.toPlainString())
+            PType.DECIMAL -> append(v.bigDecimal.toPlainString())
+            else -> error("unexpected literal type ${v.type}")
         }
         append(')')
     }
