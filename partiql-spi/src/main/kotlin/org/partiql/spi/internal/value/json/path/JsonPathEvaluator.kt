@@ -47,8 +47,16 @@ internal object JsonPathSqlState {
     const val INVALID_SUBSCRIPT = "22033"
     const val SINGLETON_REQUIRED = "22038"
     const val ARRAY_NOT_FOUND = "22039"
+    const val NON_NUMERIC_ITEM = "22036"
+    const val NON_BOOLEAN_ITEM = "2202V"
+    const val NON_DATE_ITEM = "2202W"
+    const val NON_STRING_ITEM = "2202X"
+    const val NON_TIME_ITEM = "2202Y"
+    const val NON_TIMESTAMP_ITEM = "2202Z"
     const val NUMERIC_VALUE_OUT_OF_RANGE = "22003"
+    const val INVALID_DATETIME_FORMAT = "22007"
     const val DIVISION_BY_ZERO = "22012"
+    const val INVALID_CHARACTER_VALUE_FOR_CAST = "22018"
 }
 
 /**
@@ -148,6 +156,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
     /** One run of the path, with its current item (`@`) and current array (`last`). */
     private class Run(val strict: Boolean, val input: Datum, val variables: Map<String, List<Datum>>, val maxItems: Long) {
 
+        private val methods = JsonPathMethods()
         private var current: Datum? = null
         private var lastIndex: Int? = null
         private var visited = 0
@@ -176,7 +185,12 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
             is PathExpr.Elements -> elements(eval(e.base), e.subscripts)
             is PathExpr.WildcardElements -> elements(eval(e.base), null)
             is PathExpr.Filter -> filter(eval(e.base), e.predicate)
-            is PathExpr.Method -> throw PErrors.featureNotSupportedException("item methods in an SQL/JSON path")
+            is PathExpr.Method -> {
+                // GR 11g.ii.6.A: lax mode unwraps the items, except for type() and size().
+                val base = eval(e.base)
+                val unwraps = !strict && e.method != ItemMethod.Type && e.method != ItemMethod.Size
+                methods.apply(e.method, if (unwraps) unwrap(base) else base, strict)
+            }
             is PathExpr.Unary -> unary(e)
             is PathExpr.Binary -> binary(e)
         }
@@ -412,7 +426,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
 }
 
 /** An exception condition inside the path. It has no stack trace: lax filters may raise many. */
-private class PathFailure(val sqlState: String, val reason: String, cause: PRuntimeException? = null) :
+internal class PathFailure(val sqlState: String, val reason: String, cause: PRuntimeException? = null) :
     RuntimeException(reason, cause, false, false)
 
 private val MAX_LONG = BigDecimal.valueOf(Long.MAX_VALUE)
@@ -422,21 +436,21 @@ private val MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE)
  * The numeric and character string types an SQL/JSON scalar can hold ([Datum.jsonScalar]). If `jsonScalar` accepts
  * more, such as `SMALLINT` or `VARCHAR`, these sets and the conversions below widen with it.
  */
-private val NUMERIC_TYPES = setOf(PType.INTEGER, PType.BIGINT, PType.DECIMAL, PType.DOUBLE)
-private val STRING_TYPES = setOf(PType.STRING)
+internal val NUMERIC_TYPES = setOf(PType.INTEGER, PType.BIGINT, PType.DECIMAL, PType.DOUBLE)
+internal val STRING_TYPES = setOf(PType.STRING)
 
 /** The SQL value of a numeric SQL/JSON scalar, or null for any other item. */
-private fun scalarNumber(item: Datum): Datum? =
+internal fun scalarNumber(item: Datum): Datum? =
     if (item.jsonKind == JsonKind.SCALAR && item.jsonScalar.type.code() in NUMERIC_TYPES) item.jsonScalar else null
 
 /** The value of a numeric SQL/JSON scalar as a `BigDecimal`, or null for any other item. */
 private fun numberOf(item: Datum): BigDecimal? = scalarNumber(item)?.let { exact(it) }
 
 /** The string of a character string SQL/JSON scalar, or null for any other item. */
-private fun stringOf(item: Datum): String? =
+internal fun stringOf(item: Datum): String? =
     if (item.jsonKind == JsonKind.SCALAR && item.jsonScalar.type.code() in STRING_TYPES) item.jsonScalar.string else null
 
-private fun exact(v: Datum): BigDecimal = when (v.type.code()) {
+internal fun exact(v: Datum): BigDecimal = when (v.type.code()) {
     PType.INTEGER -> BigDecimal.valueOf(v.int.toLong())
     PType.BIGINT -> BigDecimal.valueOf(v.long)
     PType.DOUBLE -> BigDecimal(v.double) // finite: Datum.jsonScalar rejects Infinity and NaN
@@ -445,7 +459,7 @@ private fun exact(v: Datum): BigDecimal = when (v.type.code()) {
 }
 
 /** What kind of item [item] is, for an error message. */
-private fun kind(item: Datum): String = when (item.jsonKind) {
+internal fun kind(item: Datum): String = when (item.jsonKind) {
     JsonKind.NULL -> "null"
     JsonKind.ARRAY -> "an array"
     JsonKind.OBJECT -> "an object"

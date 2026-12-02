@@ -343,12 +343,6 @@ class JsonPathEvaluatorTest {
     }
 
     @Test
-    fun `item methods are not supported yet`() {
-        val e = assertThrows<PRuntimeException> { run("lax $.size()", json("[]")) }
-        assertEquals(PError.FEATURE_NOT_SUPPORTED, e.error.code())
-    }
-
-    @Test
     fun `one evaluator runs the path for many inputs`() {
         val evaluator = JsonPathEvaluator(JsonPathReader.read("lax $.a"))
         val a = evaluator.evaluate(json("{\"a\":1}")) as JsonPathResult.Sequence

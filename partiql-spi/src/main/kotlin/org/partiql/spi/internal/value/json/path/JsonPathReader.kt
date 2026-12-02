@@ -136,6 +136,12 @@ internal object JsonPathReader {
      */
     internal const val MAX_DEPTH = 256
 
+    /** The largest precision of PartiQL's `DECIMAL`, for `.decimal(p, s)`. */
+    internal const val MAX_DECIMAL_PRECISION = 38
+
+    /** The most fractional-second digits a PartiQL datetime holds (nanoseconds), for `.time(p)` and the others. */
+    internal const val MAX_FRACTIONAL_SECONDS_PRECISION = 9
+
     /**
      * Reads [text], a path string such as `'lax $.items[0].sku'`.
      *
@@ -571,10 +577,10 @@ internal object JsonPathReader {
                 unsupported("the .datetime() item method in an SQL/JSON path")
                 ItemMethod.Type // a stand-in, so the rest of the path is still checked
             }
-            is MethodDecimalContext -> ItemMethod.Decimal(
-                ctx.precision?.let { unsignedInteger(it) },
-                ctx.scale?.let { unsignedInteger(it) },
-            )
+            is MethodDecimalContext -> {
+                val p = ctx.precision?.let { unsignedInteger(it, 1..MAX_DECIMAL_PRECISION) }
+                ItemMethod.Decimal(p, ctx.scale?.let { unsignedInteger(it, 0..p!!) })
+            }
             is MethodDatetimePrecisionContext -> ItemMethod.DatetimeWithPrecision(
                 when (ctx.name.type) {
                     JsonPathLexer.TIME -> DatetimeKind.TIME
@@ -583,18 +589,24 @@ internal object JsonPathReader {
                     JsonPathLexer.TIMESTAMP_TZ -> DatetimeKind.TIMESTAMP_TZ
                     else -> error("unexpected method ${ctx.name.text}")
                 },
-                ctx.precision?.let { unsignedInteger(it) },
+                ctx.precision?.let { unsignedInteger(it, 0..MAX_FRACTIONAL_SECONDS_PRECISION) },
             )
             else -> error("unexpected method ${ctx.javaClass.simpleName}")
         }
 
-        /** `<precision>`, `<scale>`, `<time precision>` and `<timestamp precision>` are SQL `<unsigned integer>`s. */
-        private fun unsignedInteger(t: Token): Int {
+        /**
+         * `<precision>`, `<scale>`, `<time precision>` and `<timestamp precision>` are SQL `<unsigned integer>`s, in
+         * the [range] that the SQL type they name allows (Subclause 6.1, Syntax Rules 20 to 22 and 36).
+         */
+        private fun unsignedInteger(t: Token, range: IntRange): Int {
             if (!t.text.all { it in '0'..'9' }) {
                 throw JsonPathSyntaxException("Expected an unsigned integer, not ${quote(t.text)},", t.startIndex)
             }
-            return t.text.toIntOrNull()
-                ?: throw JsonPathSyntaxException("The integer ${quote(t.text)} is too large", t.startIndex)
+            val n = t.text.toIntOrNull()
+            if (n == null || n !in range) {
+                throw JsonPathSyntaxException("Expected an integer from ${range.first} to ${range.last}, not ${quote(t.text)},", t.startIndex)
+            }
+            return n
         }
 
         fun predicate(ctx: BooleanDisjunctionContext): PathPredicate {
