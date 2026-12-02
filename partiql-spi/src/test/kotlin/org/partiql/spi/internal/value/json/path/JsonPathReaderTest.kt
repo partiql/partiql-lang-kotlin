@@ -1,5 +1,6 @@
 package org.partiql.spi.internal.value.json.path
 
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -8,6 +9,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PRuntimeException
+import java.time.Duration
 import kotlin.test.assertEquals
 
 /**
@@ -133,6 +135,16 @@ class JsonPathReaderTest {
         read("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH - 1))
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH)).code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1" + " + 1".repeat(100_000)).code())
+    }
+
+    @Test
+    fun `a long identifier or string is read in linear time`() {
+        // Counting the error offset at every character made these quadratic: about 2 * 10^11 steps for n = 400,000.
+        val n = 400_000
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            read("lax $." + "a".repeat(n))
+            read("lax \"" + "\\n".repeat(n) + "\"")
+        }
     }
 
     @Test

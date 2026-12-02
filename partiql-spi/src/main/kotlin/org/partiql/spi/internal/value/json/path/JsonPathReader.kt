@@ -542,7 +542,7 @@ internal object JsonPathReader {
             val out = StringBuilder()
             var i = 0
             while (i < text.length) {
-                val at = position + text.codePointCount(0, i)
+                val from = i
                 val c: Int
                 if (text[i] == '\\') {
                     c = text.substring(i + 2, i + 6).toInt(16)
@@ -554,6 +554,8 @@ internal object JsonPathReader {
                 val first = start && out.isEmpty()
                 if (!isIdentifierChar(c, first)) {
                     val what = if (first) "start" else "be part of"
+                    // The offset is counted only here, so reading a long identifier stays linear.
+                    val at = position + text.codePointCount(0, from)
                     throw JsonPathSyntaxException("The character U+%04X can't $what an identifier".format(c), at)
                 }
                 if (c > 0xFFFF) throw laterEdition("a character outside the Basic Multilingual Plane in an identifier")
@@ -596,7 +598,9 @@ internal object JsonPathReader {
                     i++
                     continue
                 }
-                val at = t.startIndex + 1 + body.codePointCount(0, i)
+                // The offset is counted only when an error needs it, so reading a long string stays linear.
+                val start = i
+                val at = { t.startIndex + 1 + body.codePointCount(0, start) }
                 val e = body[i + 1]
                 i += 2
                 when (e) {
@@ -611,7 +615,7 @@ internal object JsonPathReader {
                     'v' -> out.append('\u000B')
                     '0' -> {
                         if (i < body.length && body[i] in '0'..'9') {
-                            throw JsonPathSyntaxException("The escape \\0 can't be followed by a digit", at)
+                            throw JsonPathSyntaxException("The escape \\0 can't be followed by a digit", at())
                         }
                         out.append('\u0000')
                     }
@@ -626,17 +630,17 @@ internal object JsonPathReader {
                     }
                     '\r' -> if (i < body.length && body[i] == '\n') i++ // a line continuation, "\" CR LF
                     '\n', '\u2028', '\u2029' -> Unit // a line continuation
-                    in '1'..'9' -> throw JsonPathSyntaxException("The escape \\$e isn't allowed", at)
+                    in '1'..'9' -> throw JsonPathSyntaxException("The escape \\$e isn't allowed", at())
                     else -> out.append(e) // a non-escape character stands for itself
                 }
             }
             return out.toString().also { JsonTextParser.checkSurrogates(it, "an SQL/JSON path string literal") }
         }
 
-        private fun hex(s: String, from: Int, n: Int, at: Int, escape: String): Char {
+        private fun hex(s: String, from: Int, n: Int, at: () -> Int, escape: String): Char {
             val digits = if (from + n <= s.length) s.substring(from, from + n) else ""
             if (digits.length != n || !digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
-                throw JsonPathSyntaxException("The escape $escape needs $n hex digits", at)
+                throw JsonPathSyntaxException("The escape $escape needs $n hex digits", at())
             }
             return digits.toInt(16).toChar()
         }
