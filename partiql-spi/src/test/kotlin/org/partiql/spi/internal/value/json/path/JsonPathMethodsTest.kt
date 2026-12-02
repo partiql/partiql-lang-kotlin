@@ -258,6 +258,13 @@ class JsonPathMethodsTest {
     }
 
     @Test
+    fun `chained keyvalue() is a limit error, not out of memory`() {
+        // Each call triples the sequence with new objects: 16 calls ran out of a 1 GB heap.
+        val e = assertThrows<PRuntimeException> { run("lax $" + ".keyvalue()".repeat(20), json("{\"a\":1}")) }
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, e.error.code())
+    }
+
+    @Test
     fun `keyvalue() gives each object its own id, the same each time it meets it`() {
         assertEquals("(0 1)", run("lax $.*.keyvalue().id", json("{\"a\":{\"x\":1},\"b\":{\"y\":2}}")))
         val obj = json("{\"x\":1,\"y\":2}")

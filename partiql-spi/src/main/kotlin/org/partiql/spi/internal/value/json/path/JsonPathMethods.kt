@@ -36,7 +36,7 @@ import java.util.IdentityHashMap
  * - A string with no time zone can't become `TIME WITH TIME ZONE` or `TIMESTAMP WITH TIME ZONE`: SQL gives it the
  *   session's time zone, which the evaluator doesn't have yet, so `FEATURE_NOT_SUPPORTED`.
  */
-internal class JsonPathMethods {
+internal class JsonPathMethods(private val check: (Long) -> Unit) {
 
     /** The ids of objects seen by `.keyvalue()` in one run of the path. */
     private val ids = IdentityHashMap<Datum, Int>()
@@ -45,7 +45,9 @@ internal class JsonPathMethods {
      * Applies [method] to each item of [base]. In lax mode, [base] has already been unwrapped, except for `type` and
      * `size` (GR 11g.ii.6.A).
      */
-    fun apply(method: ItemMethod, base: List<Datum>, strict: Boolean): List<Datum> = when (method) {
+    fun apply(method: ItemMethod, base: List<Datum>, strict: Boolean): List<Datum> = applyEach(method, base, strict)
+
+    private fun applyEach(method: ItemMethod, base: List<Datum>, strict: Boolean): List<Datum> = when (method) {
         ItemMethod.Type -> base.map { scalar(Datum.string(typeName(it))) }
         ItemMethod.Size -> base.map {
             if (it.jsonKind == JsonKind.ARRAY) {
@@ -60,7 +62,7 @@ internal class JsonPathMethods {
         ItemMethod.Ceiling -> base.map { scalar(round(number(it, ".ceiling()"), RoundingMode.CEILING)) }
         ItemMethod.Floor -> base.map { scalar(round(number(it, ".floor()"), RoundingMode.FLOOR)) }
         ItemMethod.Abs -> base.map { scalar(abs(number(it, ".abs()"))) }
-        ItemMethod.KeyValue -> base.flatMap { keyValue(it) }
+        ItemMethod.KeyValue -> ArrayList<Datum>().also { out -> base.forEach { keyValue(it, out) } }
         ItemMethod.BigInt -> base.map { scalar(toInteger(numberOrString(it, ".bigint()"), PType.bigint())) }
         ItemMethod.Integer -> base.map { scalar(toInteger(numberOrString(it, ".integer()"), PType.integer())) }
         ItemMethod.Boolean -> base.map { scalar(toBoolean(it)) }
@@ -80,14 +82,25 @@ internal class JsonPathMethods {
      * The id is "an implementation-defined exact numeric value of scale 0 that uniquely identifies" the object: here
      * an `INTEGER`, counting from 0 in the order this run of the path first meets each object.
      */
-    private fun keyValue(item: Datum): List<Datum> {
+    private fun keyValue(item: Datum, out: MutableList<Datum>) {
         if (item.jsonKind != JsonKind.OBJECT) {
             throw PathFailure(JsonPathSqlState.OBJECT_NOT_FOUND, ".keyvalue() on ${kind(item)}")
         }
         val id = scalar(Datum.integer(ids.getOrPut(item) { ids.size }))
-        return item.fields.asSequence().map { m ->
-            Datum.jsonObject(listOf(Field.of("key", scalar(Datum.string(m.name))), Field.of("value", m.value), Field.of("id", id)))
-        }.toList()
+        for (m in item.fields) {
+            check((out.size + 1L) * KEYVALUE_COST)
+            out.add(Datum.jsonObject(listOf(Field.of("key", scalar(Datum.string(m.name))), Field.of("value", m.value), Field.of("id", id))))
+        }
+    }
+
+    private companion object {
+        /**
+         * How many items one `.keyvalue()` object counts as against the run's item limit: about the number of JVM
+         * objects it allocates (the object, its member list, three members and the key's scalar), where an item a
+         * step reads from its input costs one reference. Without it, chaining `.keyvalue()` triples the sequence
+         * each time with new objects, and 16 calls ran out of a 1 GB heap before the limit.
+         */
+        const val KEYVALUE_COST = 10
     }
 }
 

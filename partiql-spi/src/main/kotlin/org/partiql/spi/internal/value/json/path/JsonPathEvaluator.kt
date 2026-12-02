@@ -156,7 +156,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
     /** One run of the path, with its current item (`@`) and current array (`last`). */
     private class Run(val strict: Boolean, val input: Datum, val variables: Map<String, List<Datum>>, val maxItems: Long) {
 
-        private val methods = JsonPathMethods()
+        private val methods = JsonPathMethods(::check)
         private var current: Datum? = null
         private var lastIndex: Int? = null
         private var visited = 0
@@ -169,9 +169,14 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
 
         /** Adds [item] to [out], a step's result, which may hold at most [maxItems] items. */
         private fun add(out: MutableList<Datum>, item: Datum) {
-            if (out.size >= maxItems) throw PErrors.jsonLimitExceededException("path sequence length", maxItems)
-            tick()
+            check(out.size + 1L)
             out.add(item)
+        }
+
+        /** Checks that a sequence of [size] items fits [maxItems], and checks for an interrupt. */
+        private fun check(size: Long) {
+            if (size > maxItems) throw PErrors.jsonLimitExceededException("path sequence length", maxItems)
+            tick()
         }
 
         fun eval(e: PathExpr): List<Datum> = when (e) {
