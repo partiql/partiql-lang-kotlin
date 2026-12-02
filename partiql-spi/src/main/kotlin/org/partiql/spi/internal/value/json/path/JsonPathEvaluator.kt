@@ -152,7 +152,9 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
          * step that returns each of them once stays under it. A step's input and its result are both alive while it
          * runs, so a run holds a few such sequences at most, one per nested step.
          *
-         * Raising the limit trades memory per query for longer sequences over large inputs.
+         * An item method that builds new items, `.keyvalue()`, counts each as more than one item (see
+         * `JsonPathMethods.KEYVALUE_COST`). Raising the limit trades memory per query for longer sequences over large
+         * inputs.
          */
         internal const val MAX_ITEMS = 10_000_000L
     }

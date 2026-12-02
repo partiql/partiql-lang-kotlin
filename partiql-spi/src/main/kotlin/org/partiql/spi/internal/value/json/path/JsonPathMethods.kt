@@ -103,10 +103,19 @@ internal class JsonPathMethods(private val check: (Long) -> Unit) {
 
     private companion object {
         /**
-         * How many items one `.keyvalue()` object counts as against the run's item limit: about the number of JVM
-         * objects it allocates (the object, its member list, three members and the key's scalar), where an item a
-         * step reads from its input costs one reference. Without it, chaining `.keyvalue()` triples the sequence
-         * each time with new objects, and 16 calls ran out of a 1 GB heap before the limit.
+         * How many items one `.keyvalue()` result counts as against the sequence limit, [JsonPathEvaluator.MAX_ITEMS].
+         * Every other method returns one item per input item, so its result is no longer than its input.
+         *
+         * Why a weight: the limit counts references, but `.keyvalue()` builds a new object for each member, so
+         * counting it as one item would let a sequence hold about ten times the memory the limit is meant to allow.
+         * Chaining the method triples the sequence each time, so 16 calls over `{"a":1}` ran out of a 1 GB heap
+         * before a count of one per object reached the limit.
+         *
+         * Why 10: each result allocates about ten JVM objects: the object, its member list and its backing array,
+         * three members and their copies in the object, and the key's string and SQL/JSON scalar (the value and the
+         * id are shared). With it, one sequence holds at most 1,000,000 `.keyvalue()` objects, about 250 MB at roughly
+         * 250 bytes each. It is an estimate of memory, not an exact count, so a change to how `Datum.jsonObject`
+         * stores members may move it.
          */
         const val KEYVALUE_COST = 10
     }
