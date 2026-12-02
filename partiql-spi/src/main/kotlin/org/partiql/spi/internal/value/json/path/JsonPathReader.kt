@@ -470,7 +470,9 @@ internal object JsonPathReader {
         private fun variable(t: Token): String {
             val prefix = if (t.text.startsWith("$")) 1 else DOLLAR_ESCAPE.length // "$" or its escape
             // <JSON path named variable> ::= <dollar sign> <JSON path identifier>, so the name is an identifier too:
-            // "$a" and "$$" are named variables, "$1" is not.
+            // "$a" and "$$" are named variables, "$1" is not. SQL:2023 reads two ways here: 9.45 Syntax Rule 4b calls
+            // any identifier that begins with "$" a named variable, and in ECMAScript 5.1 "$1" is one such identifier.
+            // The BNF is the more specific rule, so "$1" is a syntax error. Accepting it later stays compatible.
             val name = identifier(t.text.substring(prefix), t.startIndex + prefix)
             variables.add(name)
             return name
