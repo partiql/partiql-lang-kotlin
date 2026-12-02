@@ -5,7 +5,7 @@ import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonKind
 
 /**
- * Prints a [JsonPath] as an S-expression, such as `(lax (member (var $) "a"))`, for tests and debugging. Each node
+ * Prints a [JsonPath] as an S-expression, such as `(lax (member $ "a"))`, for tests and debugging. Each node
  * prints as its kind followed by its parts, so the grouping that the parser chose is explicit.
  */
 internal object JsonPathPrinter {
@@ -157,7 +157,7 @@ internal object JsonPathPrinter {
         ItemMethod.Date -> "date"
         ItemMethod.Integer -> "integer"
         ItemMethod.Number -> "number"
-        ItemMethod.StringMethod -> "string"
+        ItemMethod.String -> "string"
         is ItemMethod.Decimal -> "decimal" + listOfNotNull(m.precision, m.scale).joinToString(",", "(", ")")
         is ItemMethod.Datetime -> m.kind.name.lowercase() + "(" + (m.precision?.toString() ?: "") + ")"
     }

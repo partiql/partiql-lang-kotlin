@@ -186,7 +186,8 @@ keyName
 // Lexer. 9.45 Format and Syntax Rule 2: ECMAScript 5.1 section 7 with no comments, no reserved words, no regular
 // expression literals, no automatic semicolon insertion, and "@" as an extra punctuator.
 
-// <SQL/JSON key word>, case sensitive
+// <SQL/JSON key word>, case sensitive. Keep every key word in this block, from ABS to WITH: JsonPathReader.endsOperand
+// treats the token types from ABS to WITH as key words.
 ABS: 'abs';
 BIGINT: 'bigint';
 BOOLEAN: 'boolean';

@@ -224,18 +224,29 @@ internal object JsonPathReader {
             if (depth > MAX_DEPTH) {
                 throw PErrors.jsonLimitExceededException("path depth", MAX_DEPTH.toLong())
             }
-            children(node).forEach { stack.addLast(it to depth + 1) }
+            val children = when (node) {
+                is PathExpr -> children(node)
+                is PathPredicate -> children(node)
+                is Subscript -> listOfNotNull(node.from, node.to)
+                else -> error("unexpected node ${node.javaClass.simpleName}")
+            }
+            children.forEach { stack.addLast(it to depth + 1) }
         }
     }
 
-    private fun children(node: Any): List<Any> = when (node) {
+    // The two `when`s are exhaustive, so a new kind of node can't be skipped by mistake.
+    private fun children(node: PathExpr): List<Any> = when (node) {
+        PathExpr.ContextVariable, PathExpr.CurrentItem, PathExpr.LastSubscript -> emptyList()
+        is PathExpr.NamedVariable, is PathExpr.Literal -> emptyList()
         is PathExpr.Member -> listOf(node.base)
         is PathExpr.Elements -> listOf(node.base) + (node.subscripts ?: emptyList())
         is PathExpr.Filter -> listOf(node.base, node.predicate)
         is PathExpr.Method -> listOf(node.base)
         is PathExpr.Unary -> listOf(node.operand)
         is PathExpr.Binary -> listOf(node.left, node.right)
-        is Subscript -> listOfNotNull(node.from, node.to)
+    }
+
+    private fun children(node: PathPredicate): List<Any> = when (node) {
         is PathPredicate.Exists -> listOf(node.expr)
         is PathPredicate.Comparison -> listOf(node.left, node.right)
         is PathPredicate.StartsWith -> listOf(node.whole)
@@ -243,7 +254,6 @@ internal object JsonPathReader {
         is PathPredicate.Not -> listOf(node.predicate)
         is PathPredicate.And -> listOf(node.left, node.right)
         is PathPredicate.Or -> listOf(node.left, node.right)
-        else -> emptyList()
     }
 
     private object ErrorListener : BaseErrorListener() {
@@ -261,6 +271,9 @@ internal object JsonPathReader {
             throw JsonPathSyntaxException("Unexpected ${quote(token.text)}", token.startIndex)
         }
     }
+
+    /** `$` spelled as an escape, which ECMAScript 5.1 section 7.6 allows in an identifier. */
+    private const val DOLLAR_ESCAPE = "\\u0024"
 
     private fun quote(s: String): String = "'" + s.replace("'", "\\'") + "'"
 
@@ -289,7 +302,11 @@ internal object JsonPathReader {
             }
             var expr = multiplicative((c as AdditiveBaseContext).multiplicativeExpr())
             for (op in ops.asReversed()) {
-                val kind = if (op.op.type == JsonPathLexer.PLUS) BinaryOp.ADD else BinaryOp.SUBTRACT
+                val kind = when (op.op.type) {
+                    JsonPathLexer.PLUS -> BinaryOp.ADD
+                    JsonPathLexer.MINUS -> BinaryOp.SUBTRACT
+                    else -> error("unexpected additive operator ${op.op.text}")
+                }
                 expr = PathExpr.Binary(kind, expr, multiplicative(op.multiplicativeExpr()))
             }
             return expr
@@ -307,7 +324,8 @@ internal object JsonPathReader {
                 val kind = when (op.op.type) {
                     JsonPathLexer.ASTERISK -> BinaryOp.MULTIPLY
                     JsonPathLexer.SOLIDUS -> BinaryOp.DIVIDE
-                    else -> BinaryOp.MODULO
+                    JsonPathLexer.PERCENT -> BinaryOp.MODULO
+                    else -> error("unexpected multiplicative operator ${op.op.text}")
                 }
                 expr = PathExpr.Binary(kind, expr, unary(op.unaryExpr()))
             }
@@ -316,7 +334,11 @@ internal object JsonPathReader {
 
         private fun unary(ctx: UnaryExprContext): PathExpr = when (ctx) {
             is UnaryPrefixContext -> PathExpr.Unary(
-                if (ctx.op.type == JsonPathLexer.PLUS) UnaryOp.PLUS else UnaryOp.MINUS,
+                when (ctx.op.type) {
+                    JsonPathLexer.PLUS -> UnaryOp.PLUS
+                    JsonPathLexer.MINUS -> UnaryOp.MINUS
+                    else -> error("unexpected prefix operator ${ctx.op.text}")
+                },
                 unary(ctx.unaryExpr())
             )
             else -> accessor((ctx as UnaryBaseContext).accessorExpr())
@@ -412,7 +434,7 @@ internal object JsonPathReader {
         }
 
         private fun variable(t: Token): String {
-            val prefix = if (t.text.startsWith("$")) 1 else 6 // "$" or its escape, "\\u0024"
+            val prefix = if (t.text.startsWith("$")) 1 else DOLLAR_ESCAPE.length // "$" or its escape
             // <JSON path named variable> ::= <dollar sign> <JSON path identifier>, so the name is an identifier too:
             // "$a" and "$$" are named variables, "$1" is not.
             val name = identifier(t.text.substring(prefix), t.startIndex + prefix)
@@ -434,7 +456,7 @@ internal object JsonPathReader {
                 JsonPathLexer.DATE -> ItemMethod.Date
                 JsonPathLexer.INTEGER -> ItemMethod.Integer
                 JsonPathLexer.NUMBER_KW -> ItemMethod.Number
-                JsonPathLexer.STRING_KW -> ItemMethod.StringMethod
+                JsonPathLexer.STRING_KW -> ItemMethod.String
                 else -> error("unexpected method ${ctx.name.text}")
             }
             is MethodDatetimeContext -> throw PErrors.featureNotSupportedException("the .datetime() item method in an SQL/JSON path")
@@ -447,7 +469,8 @@ internal object JsonPathReader {
                     JsonPathLexer.TIME -> DatetimeKind.TIME
                     JsonPathLexer.TIME_TZ -> DatetimeKind.TIME_TZ
                     JsonPathLexer.TIMESTAMP -> DatetimeKind.TIMESTAMP
-                    else -> DatetimeKind.TIMESTAMP_TZ
+                    JsonPathLexer.TIMESTAMP_TZ -> DatetimeKind.TIMESTAMP_TZ
+                    else -> error("unexpected method ${ctx.name.text}")
                 },
                 ctx.precision?.let { unsignedInteger(it) },
             )
@@ -527,7 +550,8 @@ internal object JsonPathReader {
             JsonPathLexer.LESS_THAN -> CompOp.LT
             JsonPathLexer.GREATER_THAN -> CompOp.GT
             JsonPathLexer.LESS_THAN_OR_EQUALS -> CompOp.LE
-            else -> CompOp.GE
+            JsonPathLexer.GREATER_THAN_OR_EQUALS -> CompOp.GE
+            else -> error("unexpected comparison operator ${t.text}")
         }
 
         /** An identifier: a key name, or the name of a named variable. */

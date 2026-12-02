@@ -116,7 +116,7 @@ internal sealed interface ItemMethod {
     object Date : ItemMethod
     object Integer : ItemMethod
     object Number : ItemMethod
-    object StringMethod : ItemMethod
+    object String : ItemMethod
 
     /** `decimal ( [ <precision> [ , <scale> ] ] )`. */
     data class Decimal(val precision: Int?, val scale: Int?) : ItemMethod
