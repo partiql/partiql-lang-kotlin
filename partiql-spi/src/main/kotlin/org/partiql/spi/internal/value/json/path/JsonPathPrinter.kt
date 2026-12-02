@@ -165,7 +165,7 @@ internal object JsonPathPrinter {
         ItemMethod.Number -> "number"
         ItemMethod.String -> "string"
         is ItemMethod.Decimal -> "decimal" + listOfNotNull(m.precision, m.scale).joinToString(",", "(", ")")
-        is ItemMethod.Datetime -> m.kind.name.lowercase() + "(" + (m.precision?.toString() ?: "") + ")"
+        is ItemMethod.DatetimeWithPrecision -> m.kind.name.lowercase() + "(" + (m.precision?.toString() ?: "") + ")"
     }
 
     /** A literal prints as its type and value, such as `(decimal(2,1) 1.5)` or `(string "a")`. */

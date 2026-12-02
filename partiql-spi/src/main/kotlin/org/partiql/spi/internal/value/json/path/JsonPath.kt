@@ -133,8 +133,11 @@ internal sealed interface ItemMethod {
     /** `decimal ( [ <precision> [ , <scale> ] ] )`. */
     data class Decimal(val precision: Int?, val scale: Int?) : ItemMethod
 
-    /** `time`, `time_tz`, `timestamp` or `timestamp_tz`, with an optional precision. */
-    data class Datetime(val kind: DatetimeKind, val precision: Int?) : ItemMethod
+    /**
+     * `time`, `time_tz`, `timestamp` or `timestamp_tz`, with an optional precision, as the grammar's
+     * `#MethodDatetimePrecision`. Not `datetime`, which is the separate `.datetime([template])` method.
+     */
+    data class DatetimeWithPrecision(val kind: DatetimeKind, val precision: Int?) : ItemMethod
 }
 
 internal enum class DatetimeKind { TIME, TIME_TZ, TIMESTAMP, TIMESTAMP_TZ }

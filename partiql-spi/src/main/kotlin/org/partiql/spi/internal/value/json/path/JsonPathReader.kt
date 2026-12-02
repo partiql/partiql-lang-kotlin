@@ -574,7 +574,7 @@ internal object JsonPathReader {
                 ctx.precision?.let { unsignedInteger(it) },
                 ctx.scale?.let { unsignedInteger(it) },
             )
-            is MethodDatetimePrecisionContext -> ItemMethod.Datetime(
+            is MethodDatetimePrecisionContext -> ItemMethod.DatetimeWithPrecision(
                 when (ctx.name.type) {
                     JsonPathLexer.TIME -> DatetimeKind.TIME
                     JsonPathLexer.TIME_TZ -> DatetimeKind.TIME_TZ
