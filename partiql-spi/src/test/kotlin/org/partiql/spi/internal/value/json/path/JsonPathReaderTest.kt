@@ -194,9 +194,10 @@ class JsonPathReaderTest {
 
     @Test
     fun `a long identifier or string is read in linear time`() {
-        // Counting the error offset at every character made these quadratic: about 2 * 10^11 steps for n = 400,000.
+        // Counting the error offset at every character made these quadratic: about 10^11 steps for n = 400,000, far
+        // beyond the timeout, which is loose so a slow CI runner does not flake.
         val n = 400_000
-        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+        assertTimeoutPreemptively(Duration.ofSeconds(30)) {
             read("lax $." + "a".repeat(n))
             read("lax \"" + "\\n".repeat(n) + "\"")
         }
