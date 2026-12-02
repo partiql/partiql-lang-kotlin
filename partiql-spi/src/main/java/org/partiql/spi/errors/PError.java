@@ -756,7 +756,7 @@ public final class PError extends Enum {
      * Potentially available properties:
      * <ul>
      * <li><b>REASON</b> ({@link String}): What is wrong with the text.</li>
-     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text where the problem was found.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text where the problem was found, starting at 0.</li>
      * </ul>
      * </p>
      * <p>
@@ -793,11 +793,11 @@ public final class PError extends Enum {
      * <p>
      * Potentially available properties:
      * <ul>
-     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text of the repeated key.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text of the repeated key, starting at 0.</li>
      * </ul>
      * </p>
      * <p>
-     * Example error message: <code>JSON text repeats a key at offset [offset], and unique keys were asked for.</code>
+     * Example error message: <code>JSON text repeats a key at offset [offset], which WITH UNIQUE KEYS does not allow.</code>
      * </p>
      */
     public static final int JSON_DUPLICATE_KEY = 32;

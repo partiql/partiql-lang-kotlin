@@ -63,6 +63,9 @@ internal object JsonTextParser {
     /** A key longer than this, in characters, is rejected. */
     internal const val MAX_KEY_LENGTH = 50_000
 
+    /** The most characters of an out-of-range number kept in its error: the number itself, or a cut with "...". */
+    internal const val MAX_NUMBER_PREVIEW_LENGTH = 32
+
     /** A text longer than this, in characters, is rejected before it is parsed. */
     internal const val MAX_TEXT_LENGTH = 20_000_000
 
@@ -290,7 +293,11 @@ internal object JsonTextParser {
                 val d = text.toDouble()
                 if (d.isInfinite()) {
                     // Only a short preview of the number goes into the error, which may end up in a host's logs.
-                    val preview = if (text.length <= 32) text else text.substring(0, 29) + "..."
+                    val preview = if (text.length <= MAX_NUMBER_PREVIEW_LENGTH) {
+                        text
+                    } else {
+                        text.substring(0, MAX_NUMBER_PREVIEW_LENGTH - "...".length) + "..."
+                    }
                     throw PErrors.numericValueOutOfRangeException(preview, PType.doublePrecision())
                 }
                 return Datum.doublePrecision(d) // a number too close to zero, such as 1e-400, is 0.0

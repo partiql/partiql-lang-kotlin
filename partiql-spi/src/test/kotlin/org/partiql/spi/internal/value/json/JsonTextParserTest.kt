@@ -11,6 +11,7 @@ import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonKind
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @Suppress("DEPRECATION")
 class JsonTextParserTest {
@@ -186,7 +187,8 @@ class JsonTextParserTest {
         val e = error("1" + "0".repeat(500) + "e400")
         assertCode(PError.NUMERIC_VALUE_OUT_OF_RANGE, e)
         val value = e.getOrNull("VALUE", String::class.java)!!
-        assert(value.length <= 40) { "VALUE is ${value.length} characters" }
+        assertEquals(JsonTextParser.MAX_NUMBER_PREVIEW_LENGTH, value.length)
+        assertTrue(value.startsWith("1000") && value.endsWith("..."), "VALUE is $value")
     }
 
     @Test

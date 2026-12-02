@@ -1,5 +1,5 @@
 kind: Added
-body: '**EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`, with the AST node `ExprJsonParse` and `PError.JSON_DUPLICATE_KEY`. `JSON`, `FORMAT` and `KEYS` are non-reserved, but an unqualified one-argument `json(x)` now means this operator.'
+body: '**EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`, with the AST node `ExprJsonParse` and `PError.JSON_DUPLICATE_KEY`. `JSON`, `FORMAT` and `KEYS` are non-reserved, but an unqualified one-argument `json(x)` now means this operator. Not supported yet: a path step on the result, such as `(JSON(...)).x`; a lone surrogate, such as `JSON(''"\uD800"'')`, gives `FEATURE_NOT_SUPPORTED`; and text over a parser limit gives `JSON_LIMIT_EXCEEDED` in both modes.'
 time: 2026-12-01T13:07:20.35088-08:00
 custom:
     Author: XuechunHHH

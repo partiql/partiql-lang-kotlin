@@ -1,6 +1,3 @@
-// ktlint-disable filename
-@file:Suppress("ClassName")
-
 package org.partiql.spi.function.builtins
 
 import org.partiql.spi.function.Fn

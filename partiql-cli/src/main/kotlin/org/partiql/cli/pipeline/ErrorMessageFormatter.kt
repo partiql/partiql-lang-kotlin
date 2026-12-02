@@ -211,7 +211,7 @@ object ErrorMessageFormatter {
     private fun jsonDuplicateKey(error: PError): String {
         val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
         val offsetStr = prepare(offset?.toString(), " at offset ")
-        return "JSON text repeats a key$offsetStr, and unique keys were asked for."
+        return "JSON text repeats a key$offsetStr, which WITH UNIQUE KEYS does not allow."
     }
 
     /**

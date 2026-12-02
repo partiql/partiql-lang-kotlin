@@ -132,8 +132,8 @@ class ErrorMessageFormatterTest {
     @Test
     fun `formats a repeated JSON key`() {
         listOf(
-            mapOf("OFFSET" to 9L) to "e: [runtime] JSON text repeats a key at offset 9, and unique keys were asked for.",
-            emptyMap<String, Any>() to "e: [runtime] JSON text repeats a key, and unique keys were asked for.",
+            mapOf("OFFSET" to 9L) to "e: [runtime] JSON text repeats a key at offset 9, which WITH UNIQUE KEYS does not allow.",
+            emptyMap<String, Any>() to "e: [runtime] JSON text repeats a key, which WITH UNIQUE KEYS does not allow.",
         ).forEach { (properties, expected) ->
             val error = PError(PError.JSON_DUPLICATE_KEY, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties)
             assertEquals(expected, ErrorMessageFormatter.message(error))
