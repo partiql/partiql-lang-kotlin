@@ -11,6 +11,7 @@ import org.partiql.spi.function.builtins.FnTimes
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
+import org.partiql.spi.value.JsonItems
 import org.partiql.spi.value.JsonKind
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -203,7 +204,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
                     if (isArray) item.iterator().forEach { add(out, it) } else add(out, item)
                     continue
                 }
-                val elements = if (isArray) item.iterator().asSequence().toList() else listOf(item)
+                val elements = if (isArray) JsonItems.elements(item) else listOf(item)
                 val saved = lastIndex
                 lastIndex = elements.size - 1
                 try {

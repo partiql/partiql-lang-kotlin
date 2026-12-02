@@ -377,6 +377,15 @@ class JsonPathEvaluatorTest {
     }
 
     @Test
+    fun `a subscript reads an array without copying it`() {
+        // Copying the array at each step made this quadratic: 10^10 steps for 100,000 elements.
+        val big = Datum.jsonArray(List(100_000) { Datum.jsonScalar(Datum.integer(it)) })
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertEquals("(0)", run("lax $[*] ? (@ == $[0])", big))
+        }
+    }
+
+    @Test
     fun `an interrupt stops a long run`() {
         val big = Datum.jsonArray(List(10_000) { Datum.jsonScalar(Datum.integer(it)) })
         Thread.currentThread().interrupt()

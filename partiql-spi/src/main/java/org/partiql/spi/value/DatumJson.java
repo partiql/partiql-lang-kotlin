@@ -137,6 +137,18 @@ class DatumJson implements Datum {
         return _scalar;
     }
 
+    /**
+     * The elements of an array item, without a copy, for the SQL/JSON path evaluator (see {@code JsonItems}).
+     * @return the unmodifiable list of elements.
+     */
+    @NotNull
+    List<Datum> elements() {
+        if (_kind != JsonKind.ARRAY) {
+            throw new InvalidOperationException(TYPE, "elements");
+        }
+        return _elements;
+    }
+
     @NotNull
     @Override
     public Iterator<Datum> iterator() {
