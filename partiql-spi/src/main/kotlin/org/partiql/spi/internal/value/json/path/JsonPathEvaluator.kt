@@ -75,6 +75,8 @@ internal object JsonPathSqlState {
  * - GR 11j doesn't unwrap the operands of `+` and `-` in lax mode, unlike `*`, `/`, `%` and unary `+ -`, so
  *   `lax $.a + 1` on `{"a": [1]}` fails with `22038`, while `lax $.a * 1` is `1`.
  * - GR 11g.ii.3.E doesn't unwrap a subscript, so a subscript such as `$.i` must be one number.
+ *
+ * PostgreSQL's `jsonpath` unwraps both. The JSON type RFC follows SQL:2023 as written, so this evaluator does too.
  */
 internal class JsonPathEvaluator(private val path: JsonPath) {
 
