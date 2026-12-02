@@ -72,6 +72,10 @@ internal object JsonTextParser {
     /** How many tokens are read between two checks for an interrupt. */
     internal const val INTERRUPT_CHECK_INTERVAL = 4_096
 
+    /** A short preview of a number or other input for an error, which may end up in a host's logs. */
+    internal fun numberPreview(text: String): String =
+        if (text.length <= MAX_NUMBER_PREVIEW_LENGTH) text else text.substring(0, MAX_NUMBER_PREVIEW_LENGTH - "...".length) + "..."
+
     /**
      * Types a number as the PartiQL literal written the same way: `DOUBLE PRECISION` with an exponent, `DECIMAL` with a
      * fraction, and otherwise `INTEGER`, `BIGINT` or `DECIMAL` by size. An exact number keeps every digit (SQL:2023
@@ -81,10 +85,6 @@ internal object JsonTextParser {
      * @throws PRuntimeException [PError.JSON_LIMIT_EXCEEDED] past [MAX_NUMBER_LENGTH] characters, and
      * [PError.NUMERIC_VALUE_OUT_OF_RANGE] for a number with an exponent that is too large for `DOUBLE PRECISION`.
      */
-    /** A short preview of a number or other input for an error, which may end up in a host's logs. */
-    internal fun numberPreview(text: String): String =
-        if (text.length <= MAX_NUMBER_PREVIEW_LENGTH) text else text.substring(0, MAX_NUMBER_PREVIEW_LENGTH - "...".length) + "..."
-
     internal fun numberOf(text: String): Datum {
         checkNumberLength(text, "number length")
         if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
