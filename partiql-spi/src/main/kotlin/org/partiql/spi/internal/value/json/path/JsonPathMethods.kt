@@ -11,12 +11,12 @@ import org.partiql.spi.internal.value.json.path.JsonPathItems.scalarNumber
 import org.partiql.spi.internal.value.json.path.JsonPathItems.stringOf
 import org.partiql.spi.types.PType
 import org.partiql.spi.utils.IntervalUtils
+import org.partiql.spi.utils.NumberUtils
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field
 import org.partiql.spi.value.JsonKind
 import java.math.BigDecimal
 import java.math.BigInteger
-import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -219,10 +219,15 @@ private fun toInteger(v: Datum, type: PType): Datum {
     }
 }
 
-/** `CAST(x AS DECIMAL [(p [, s])])`. With no precision, PartiQL's `DECIMAL` is `DECIMAL(38, 0)`. */
+/**
+ * `CAST(x AS DECIMAL [(p [, s])])`. With no precision, PartiQL's `DECIMAL` is `DECIMAL(38, 0)`. A double is first the
+ * shortest decimal that reads back as it ([NumberUtils.decimalOf]), then rounded once to the scale, as PostgreSQL 17
+ * and Trino 484 cast a double, so `2.675e0.decimal(3, 2)` is `2.68` and `1e23.decimal(38, 0)` is
+ * `100000000000000000000000` on every JVM.
+ */
 private fun toDecimal(v: Datum, precision: Int?, scale: Int?): Datum {
     val n = literal(v)
-    val value = if (n.type.code() == PType.DOUBLE) BigDecimal.valueOf(n.double) else exact(n)
+    val value = if (n.type.code() == PType.DOUBLE) NumberUtils.decimalOf(n.double) else exact(n)
     val type = when {
         precision == null -> PType.decimal()
         scale == null -> PType.decimal(precision, 0)
@@ -240,11 +245,12 @@ private fun toDecimal(v: Datum, precision: Int?, scale: Int?): Datum {
  * the value, so it holds exactly any number or numeric string written without an exponent. `DOUBLE PRECISION` would
  * round long numbers. A number or numeric string with an exponent is an approximate literal, whose value SQL reads as
  * `DOUBLE PRECISION` (Subclause 5.3), so `"1.00000000000000000001e0".number()` is `1.0`; that item becomes the
- * shortest decimal that reads back as its double, as PartiQL's `CAST` does.
+ * shortest decimal that reads back as its double ([NumberUtils.decimalOf]), as PostgreSQL 17 and Trino 484 convert a
+ * double to a decimal, so `1e23.number()` is `100000000000000000000000` on every JVM.
  */
 private fun toNumber(v: Datum): Datum {
     val n = literal(v)
-    var value = if (n.type.code() == PType.DOUBLE) BigDecimal.valueOf(n.double) else exact(n)
+    var value = if (n.type.code() == PType.DOUBLE) NumberUtils.decimalOf(n.double) else exact(n)
     if (value.scale() < 0) value = value.setScale(0)
     return Datum.decimal(value, maxOf(value.precision(), value.scale(), 1), value.scale())
 }
@@ -288,35 +294,10 @@ private fun toText(item: Datum): String {
     throw PathFailure(JsonPathSqlState.NON_STRING_ITEM, ".string() on ${kind(item)}")
 }
 
-/**
- * The decimal with the fewest significant digits that reads back as [d], a positive finite double; of two with that
- * many digits, the one nearer [d]'s exact value. `Double.toString` isn't always the shortest before Java 19: on Java
- * 11 and 17, `1e23` prints as `9.999999999999999E22`.
- *
- * The decimals that read back as [d] form one interval around its exact value. So if any decimal with `p` significant
- * digits is in it, so is one of the two `p`-digit neighbors of the exact value, the one just below or just above, and
- * trying both for `p` from 1 up finds the shortest. Trying only the nearer one misses cases: for
- * `5.6843418860808015E-14`, 16 digits round half-even down to a decimal that doesn't read back, while the one above,
- * `5.684341886080802E-14`, does. Seventeen digits always read back.
- */
-private fun shortestDecimal(d: Double): BigDecimal {
-    val exact = BigDecimal(d)
-    for (p in 1..17) {
-        val below = exact.round(MathContext(p, RoundingMode.DOWN))
-        val above = exact.round(MathContext(p, RoundingMode.UP))
-        val fits = listOf(below, above).filter { it.toDouble() == d }
-        if (fits.isNotEmpty()) {
-            return fits.minWith(compareBy<BigDecimal> { (it - exact).abs() }.thenBy { it.unscaledValue().testBit(0) })
-                .stripTrailingZeros()
-        }
-    }
-    error("17 significant digits always read back as a double")
-}
-
 /** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
 private fun approximateLiteral(d: Double): String {
     if (d == 0.0) return "0E0"
-    val shortest = shortestDecimal(Math.abs(d))
+    val shortest = NumberUtils.decimalOf(Math.abs(d))
     val digits = shortest.unscaledValue().toString()
     val exponent = digits.length - 1 - shortest.scale()
     val sign = if (d < 0) "-" else ""

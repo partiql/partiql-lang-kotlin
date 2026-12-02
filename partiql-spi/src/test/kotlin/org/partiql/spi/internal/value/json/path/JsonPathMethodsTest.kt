@@ -133,7 +133,7 @@ class JsonPathMethodsTest {
             case("lax $.number()", "\"-0.05\"", "(-0.05d2,2)"),
             case("lax $.number()", "1.5e0", "(1.5d2,1)"),
             case("lax $.number()", "1e20", "(100000000000000000000d21,0)"),
-            case("lax $.number()", "\"1e2\"", "(100.0d4,1)"), // an approximate literal, then its shortest decimal
+            case("lax $.number()", "\"1e2\"", "(100d3,0)"), // an approximate literal, then its shortest decimal
             case("lax $.number()", "\"abc\"", "error 22018"),
             case("lax $.number()", "false", "error 22036"),
             // string(): IL006, PartiQL's unbounded STRING, with SQL:2023's text (Subclause 6.13 GR 12)
@@ -147,6 +147,14 @@ class JsonPathMethodsTest {
             case("lax $.string()", "1e2", "(\"1.0E2\")"),
             case("lax $.string()", "1e23", "(\"1.0E23\")"), // Double.toString gives 9.999999999999999E22 on Java 11 and 17
             case("lax $.string()", "5.6843418860808015e-14", "(\"5.684341886080802E-14\")"), // the 16-digit neighbor above
+            // A double becomes the shortest decimal that reads back as it, on every JVM (Java 17's
+            // BigDecimal.valueOf gives 99999999999999990000000 for 1e23), then rounds once.
+            case("lax $.number()", "1e23", "(100000000000000000000000d24,0)"),
+            case("lax $.number()", "\"1e23\"", "(100000000000000000000000d24,0)"),
+            case("lax $.number()", "2e23", "(200000000000000000000000d24,0)"),
+            case("lax $.number()", "0.1e0", "(0.1d1,1)"),
+            case("lax $.decimal(38, 0)", "1e23", "(100000000000000000000000d38,0)"),
+            case("lax $.decimal(3, 2)", "2.675e0", "(2.68d3,2)"),
             case("lax $.string()", "4.9e-324", "(\"5.0E-324\")"), // the shortest digits that read back
             case("lax $.string()", "0.1e0", "(\"1.0E-1\")"),
             case("lax $.string()", "-1e-7", "(\"-1.0E-7\")"),
