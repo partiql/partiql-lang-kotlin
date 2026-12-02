@@ -1,5 +1,6 @@
 package org.partiql.spi.internal.value.json.path
 
+import org.antlr.v4.runtime.CharStreams
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -11,6 +12,7 @@ import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.internal.value.json.JsonTextParser
+import org.partiql.spi.internal.value.json.path.antlr.JsonPathLexer
 import org.partiql.spi.types.PType
 import java.time.Duration
 import kotlin.test.assertEquals
@@ -118,6 +120,16 @@ class JsonPathReaderTest {
     }
 
     @Test
+    fun `every key word is in the key word block of the grammar`() {
+        // endsOperand treats ABS..WITH as the key words, so a key word added outside the block would fail here.
+        for (word in KEY_WORDS) {
+            val type = JsonPathLexer(CharStreams.fromString(word)).nextToken().type
+            assert(type in JsonPathReader.KEY_WORDS) { "$word has token type $type, outside ABS..WITH" }
+        }
+        assertEquals(KEY_WORDS.size, JsonPathReader.KEY_WORDS.count())
+    }
+
+    @Test
     fun `collects the named variables`() {
         assertEquals(setOf("x", "y", "z"), JsonPathReader.read("lax \$x[\$y] ? (@ starts with \$z && @ == \$x)").variables)
         assertEquals(emptySet(), JsonPathReader.read("lax $.a").variables)
@@ -138,6 +150,8 @@ class JsonPathReaderTest {
     @Test
     fun `nesting beyond the limit is a limit error, not a stack overflow`() {
         val n = JsonPathReader.MAX_NESTING + 1
+        // A "-" after a multiplication "*" is a prefix operator, so it counts.
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1 * " + "- ".repeat(n) + "1").code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax " + "(".repeat(n) + "$" + ")".repeat(n)).code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax " + "- ".repeat(n) + "1").code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $" + "[$".repeat(n) + "]".repeat(n)).code())
@@ -556,3 +570,10 @@ class JsonPathReaderTest {
         )
     }
 }
+
+/** The 33 <SQL/JSON key word>s of SQL:2023 Subclause 9.45. */
+private val KEY_WORDS = listOf(
+    "abs", "bigint", "boolean", "ceiling", "date", "datetime", "decimal", "double", "exists", "false", "flag",
+    "floor", "integer", "is", "keyvalue", "last", "lax", "like_regex", "null", "number", "size", "starts",
+    "strict", "string", "time", "time_tz", "timestamp", "timestamp_tz", "to", "true", "type", "unknown", "with",
+)

@@ -211,6 +211,7 @@ internal object JsonPathReader {
         var depth = 0
         var prefixRun = 0
         var previous: Token? = null
+        var beforePrevious: Token? = null
         for (t in tokens) {
             when (t.type) {
                 JsonPathLexer.UNRECOGNIZED -> {
@@ -237,22 +238,29 @@ internal object JsonPathReader {
             }
             // A "+", "-" or "!" is a prefix operator unless it follows the end of an operand. The mode is not one.
             val prefix = (t.type == JsonPathLexer.PLUS || t.type == JsonPathLexer.MINUS || t.type == JsonPathLexer.EXCLAMATION_MARK) &&
-                (previous == null || previous === tokens[0] || !endsOperand(previous))
+                (previous == null || previous === tokens[0] || !endsOperand(previous, beforePrevious))
             prefixRun = if (prefix) prefixRun + 1 else 0
             if (depth + prefixRun > MAX_NESTING) {
                 throw PErrors.jsonLimitExceededException("path nesting", MAX_NESTING.toLong())
             }
+            beforePrevious = previous
             previous = t
         }
     }
 
-    private fun endsOperand(t: Token): Boolean = when (t.type) {
+    /** Whether [t], after [before], ends an operand, so a `+` or `-` after it is binary. */
+    private fun endsOperand(t: Token, before: Token?): Boolean = when (t.type) {
         JsonPathLexer.RIGHT_PAREN, JsonPathLexer.RIGHT_BRACKET, JsonPathLexer.NUMBER, JsonPathLexer.HEX_NUMBER,
         JsonPathLexer.STRING, JsonPathLexer.DOLLAR, JsonPathLexer.NAMED_VARIABLE, JsonPathLexer.AT_SIGN,
-        JsonPathLexer.IDENTIFIER, JsonPathLexer.ASTERISK -> true
+        JsonPathLexer.IDENTIFIER -> true
+        // "*" ends an operand in ".*" (and "[*]", though "]" follows it); otherwise it is multiplication.
+        JsonPathLexer.ASTERISK -> before?.type == JsonPathLexer.PERIOD
         // A key word ends an operand when it is a key name, a literal or "last".
-        else -> t.type in JsonPathLexer.ABS..JsonPathLexer.WITH
+        else -> t.type in KEY_WORDS
     }
+
+    /** The token types of the key words, which JsonPath.g4 keeps in one block from ABS to WITH. */
+    internal val KEY_WORDS = JsonPathLexer.ABS..JsonPathLexer.WITH
 
     /** Rejects an AST deeper than [MAX_DEPTH]. It walks the AST with its own stack. */
     private fun checkDepth(root: PathExpr) {
