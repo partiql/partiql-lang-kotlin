@@ -16,6 +16,7 @@ import org.partiql.spi.internal.value.json.path.antlr.JsonPathLexer
 import org.partiql.spi.types.PType
 import java.time.Duration
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * Tests for [JsonPathReader]: each production of SQL:2023 Subclause 9.46 and the lexical rules of Subclause 9.45,
@@ -169,6 +170,20 @@ class JsonPathReaderTest {
         }
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH)).code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1" + " + 1".repeat(100_000)).code())
+    }
+
+    @Test
+    fun `an error message quotes only an escaped preview of the path`() {
+        val message = syntaxError("lax $ " + "\"" + "x".repeat(400_000) + "\"").message!!
+        assert(message.length < 200) { message.take(200) }
+        assertEquals("Unexpected character '\\u0001' at character 5 of the SQL/JSON path", syntaxError("lax \u0001").message)
+        assertEquals("Unexpected '\\'a\\'' at character 7 of the SQL/JSON path", syntaxError("lax $ 'a'").message)
+    }
+
+    @Test
+    fun `a plan-time error keeps the original, with its stack trace`() {
+        val e = assertThrows<PRuntimeException> { JsonPathReader.read("lax " + "1".repeat(1_001)) }
+        assertIs<PRuntimeException>(e.suppressed.single())
     }
 
     @Test

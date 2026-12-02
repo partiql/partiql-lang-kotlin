@@ -156,7 +156,8 @@ internal object JsonPathReader {
         readPath(text)
     } catch (e: PRuntimeException) {
         // The shared helpers, such as JsonTextParser.numberOf, build EXECUTION errors; a path is read at plan time.
-        throw PRuntimeException(e.error.copy().also { it.kind = PErrorKind.SEMANTIC() })
+        // PRuntimeException.getCause() is always null, so the original, with its stack trace, is kept as suppressed.
+        throw PRuntimeException(e.error.copy().also { it.kind = PErrorKind.SEMANTIC() }).apply { addSuppressed(e) }
     }
 
     private fun readPath(text: String): JsonPath {
@@ -331,7 +332,28 @@ internal object JsonPathReader {
     /** `$` spelled as an escape, which ECMAScript 5.1 section 7.6 allows in an identifier. */
     private const val DOLLAR_ESCAPE = "\\u0024"
 
-    private fun quote(s: String): String = "'" + s.replace("'", "\\'") + "'"
+    /**
+     * Quotes a piece of the path for an error message. The path comes from the query and the message may end up in a
+     * host's logs, so only a preview of [JsonTextParser.MAX_NUMBER_PREVIEW_LENGTH] characters is kept, as JSON text
+     * errors do, and `'`, `\\` and characters that aren't printable are escaped. The error's offset says where it is.
+     */
+    private fun quote(s: String): String {
+        val preview = JsonTextParser.numberPreview(s)
+        val out = StringBuilder("'")
+        for (c in preview) {
+            when {
+                c == '\'' || c == '\\' -> out.append('\\').append(c)
+                Character.isISOControl(c) || Character.getType(c) in NOT_PRINTABLE -> out.append("\\u%04X".format(c.code))
+                else -> out.append(c)
+            }
+        }
+        return out.append("'").toString()
+    }
+
+    private val NOT_PRINTABLE = setOf(
+        Character.LINE_SEPARATOR.toInt(), Character.PARAGRAPH_SEPARATOR.toInt(), Character.FORMAT.toInt(),
+        Character.SURROGATE.toInt(), Character.UNASSIGNED.toInt(),
+    )
 
     /**
      * Builds the AST. Chains of steps and of binary operators form left-deep parse trees, so they are walked with a
