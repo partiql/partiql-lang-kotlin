@@ -42,7 +42,8 @@ import java.util.IdentityHashMap
  *   `22007`. A timestamp has a space, not `T`, between the date and the time. Fractional seconds beyond the precision
  *   are truncated (IA002). With no precision, `TIME` has 0 and `TIMESTAMP` has 6 (Subclause 6.1).
  * - A string with no time zone can't become `TIME WITH TIME ZONE` or `TIMESTAMP WITH TIME ZONE`: SQL gives it the
- *   session's time zone, which the evaluator doesn't have yet, so `FEATURE_NOT_SUPPORTED`.
+ *   session's time zone, which the evaluator doesn't have yet, so `FEATURE_NOT_SUPPORTED`. The session time zone is
+ *   https://github.com/partiql/partiql-lang-kotlin/issues/1858.
  */
 internal class JsonPathMethods(private val check: (Long) -> Unit) {
 
