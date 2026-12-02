@@ -28,10 +28,10 @@ class JsonPathReaderTest {
     private fun syntaxError(path: String): JsonPathSyntaxException =
         assertThrows<JsonPathSyntaxException>(path.take(60)) { JsonPathReader.read(path) }
 
-    /** Runs [block] on a thread with a 512 KB stack, and rethrows what it throws. */
-    private fun onSmallStack(block: () -> Unit) {
+    /** Runs [block] on a thread with a 512 KB stack, or [kb], and rethrows what it throws. */
+    private fun onSmallStack(kb: Long = 512, block: () -> Unit) {
         var thrown: Throwable? = null
-        val t = Thread(null, { try { block() } catch (e: Throwable) { thrown = e } }, "small-stack", 512L * 1024)
+        val t = Thread(null, { try { block() } catch (e: Throwable) { thrown = e } }, "small-stack", kb * 1024)
         t.start()
         t.join()
         thrown?.let { throw it }
@@ -162,7 +162,11 @@ class JsonPathReaderTest {
 
     @Test
     fun `a long chain is a depth error, not a stack overflow`() {
-        read("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH - 1))
+        // At the limit, reading and printing the path fit a 256 KB stack.
+        onSmallStack(256) {
+            read("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH - 1))
+            read("lax 1" + " + 1".repeat((JsonPathReader.MAX_DEPTH - 1) / 2))
+        }
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH)).code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1" + " + 1".repeat(100_000)).code())
     }

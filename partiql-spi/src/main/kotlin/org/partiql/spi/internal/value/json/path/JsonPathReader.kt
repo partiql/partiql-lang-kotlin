@@ -121,10 +121,19 @@ internal object JsonPathReader {
     private const val PATH_NUMBER_LENGTH = "path number length"
 
     /**
-     * An AST deeper than this is rejected, so that walking it can't overflow the stack. A chain of steps, such as
-     * `$.a.b.c`, or of operators, such as `1 + 2 + 3`, is one level deeper per step or operator.
+     * The deepest AST a path may have. A chain of steps, such as `$.a.b.c`, or of operators, such as `1 + 2 + 3`, is
+     * one level deeper per step or operator. A deeper path raises [PError.JSON_LIMIT_EXCEEDED], in both modes, when
+     * the query is planned. SQL:2023 sets no limit; like [MAX_NESTING], it is a resource limit of PartiQL's.
+     *
+     * Why 256: the reader builds the AST with loops, and checks its depth with its own stack, but the printer
+     * (`toString`) and the evaluator walk it recursively, one or more frames per level. Measured on JDK 17, a path
+     * 999 levels deep ran on a 512 KB thread stack but overflowed a 256 KB one in both. 256 levels run on a 256 KB
+     * stack, so on a 512 KB thread pool stack half is left for the caller, as with [MAX_NESTING]. A real path has a
+     * few dozen steps at most.
+     *
+     * Raising it needs walks that don't recurse per level. The tests run a path at the limit on a 256 KB thread.
      */
-    internal const val MAX_DEPTH = 1_000
+    internal const val MAX_DEPTH = 256
 
     /**
      * Reads [text], a path string such as `'lax $.items[0].sku'`.
