@@ -988,7 +988,8 @@ public interface Datum extends Iterable<Datum> {
      * @param value a value of type STRING, INTEGER, BIGINT, DECIMAL, DOUBLE, BOOL, DATE, TIME, TIMEZ, TIMESTAMP or
      *              TIMESTAMPZ. More types may be accepted later.
      * @return a value of type {@link PType#JSON}
-     * @throws IllegalArgumentException if {@code value} is NULL or MISSING, or has another type
+     * @throws IllegalArgumentException if {@code value} is NULL or MISSING, is an infinite or NaN DOUBLE, which JSON
+     *                                  has no number for, or has another type
      * @deprecated This feature is experimental and is subject to change.
      */
     @Deprecated
