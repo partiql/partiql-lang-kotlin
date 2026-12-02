@@ -1,0 +1,5 @@
+kind: Changed
+body: '`partiql-spi` now bundles the ANTLR 4.10.1 runtime, shaded under `org.partiql.spi.thirdparty.antlr`, for the SQL/JSON path language parser. It never conflicts with a host''s ANTLR, and the published POM doesn''t add the `antlr4` tool. The jar grows by about 340 KB.'
+time: 2026-12-02T14:00:00.000000-08:00
+custom:
+    Author: XuechunHHH
