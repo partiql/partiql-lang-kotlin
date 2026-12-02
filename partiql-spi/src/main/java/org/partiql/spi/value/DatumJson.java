@@ -74,6 +74,10 @@ class DatumJson implements Datum {
         if (!SCALAR_TYPES.contains(value.getType().code())) {
             throw new IllegalArgumentException("An SQL/JSON scalar cannot have type " + value.getType());
         }
+        // The JSON type RFC: Infinity and NaN can't go into JSON, which has no number for them.
+        if (value.getType().code() == PType.DOUBLE && !Double.isFinite(value.getDouble())) {
+            throw new IllegalArgumentException("An SQL/JSON scalar cannot be Infinity or NaN");
+        }
         return new DatumJson(JsonKind.SCALAR, value, Collections.emptyList(), Collections.emptyList());
     }
 
@@ -135,6 +139,18 @@ class DatumJson implements Datum {
             throw new InvalidOperationException(TYPE, "getJsonScalar");
         }
         return _scalar;
+    }
+
+    /**
+     * The elements of an array item, without a copy, for the SQL/JSON path evaluator (see {@code JsonItems}).
+     * @return the unmodifiable list of elements.
+     */
+    @NotNull
+    List<Datum> elements() {
+        if (_kind != JsonKind.ARRAY) {
+            throw new InvalidOperationException(TYPE, "elements");
+        }
+        return _elements;
     }
 
     @NotNull

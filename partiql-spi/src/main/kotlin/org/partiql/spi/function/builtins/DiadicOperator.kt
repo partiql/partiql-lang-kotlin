@@ -37,9 +37,9 @@ internal abstract class DiadicOperator(
         private val NUM_TINY_INT = PType.numeric(3, 0)
         private val DEC_SMALL_INT = PType.decimal(5, 0)
         private val NUM_SMALL_INT = PType.numeric(5, 0)
-        private val DEC_INT = PType.decimal(10, 0)
+        internal val DEC_INT = PType.decimal(10, 0)
         private val NUM_INT = PType.numeric(10, 0)
-        private val DEC_BIG_INT = PType.decimal(19, 0)
+        internal val DEC_BIG_INT = PType.decimal(19, 0)
         private val NUM_BIG_INT = PType.numeric(19, 0)
     }
 
