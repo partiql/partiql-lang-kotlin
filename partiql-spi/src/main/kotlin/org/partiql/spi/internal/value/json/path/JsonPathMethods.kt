@@ -244,26 +244,40 @@ private fun toBoolean(item: Datum): Datum {
 }
 
 /**
- * `.string()`: `CAST(x AS VARCHAR(ML))`. IL006 lets the implementation pick the maximum length ML. The result is
- * PartiQL's unbounded `STRING`, so no value is cut short. Numbers and booleans are written as PartiQL's `CAST` writes
- * them. Other items are `2202X`.
+ * `.string()`: `CAST(x AS VARCHAR(ML))` (GR 11g.ii.6.C.XV). IL006 lets the implementation pick the maximum length
+ * ML. The result is PartiQL's unbounded `STRING`, so no value is cut short. The text follows SQL:2023 Subclause 6.13
+ * General Rule 12, which leaves nothing else open, so it can differ from PartiQL's `CAST(x AS STRING)`:
+ * - an exact number is the shortest exact numeric literal with its scale, never with an exponent: `1.50`, `0.0000001`;
+ * - an approximate number is `0E0` for zero, and otherwise the shortest approximate literal whose mantissa is one
+ *   digit, a period and an unsigned integer: `1.5E0`, `1.0E-7`;
+ * - a boolean is `TRUE` or `FALSE`.
+ *
+ * Other items, including datetimes, are `2202X`.
  */
 private fun toText(item: Datum): String {
     stringOf(item)?.let { return it }
     if (item.jsonKind == JsonKind.SCALAR) {
         val v = item.jsonScalar
         when (v.type.code()) {
-            PType.BOOL -> return if (v.boolean) "true" else "false"
-            PType.TINYINT -> return v.byte.toString()
-            PType.SMALLINT -> return v.short.toString()
+            PType.BOOL -> return if (v.boolean) "TRUE" else "FALSE"
             PType.INTEGER -> return v.int.toString()
             PType.BIGINT -> return v.long.toString()
-            PType.REAL -> return v.float.toString()
-            PType.DOUBLE -> return v.double.toString()
-            PType.DECIMAL, PType.NUMERIC -> return v.bigDecimal.toString()
+            PType.DECIMAL -> return v.bigDecimal.toPlainString()
+            PType.DOUBLE -> return approximateLiteral(v.double)
         }
     }
     throw PathFailure(JsonPathSqlState.NON_STRING_ITEM, ".string() on ${kind(item)}")
+}
+
+/** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
+private fun approximateLiteral(d: Double): String {
+    if (d == 0.0) return "0E0"
+    // Double.toString gives the shortest decimal that reads back as d, so its digits are the literal's.
+    val shortest = BigDecimal(java.lang.Double.toString(Math.abs(d))).stripTrailingZeros()
+    val digits = shortest.unscaledValue().toString()
+    val exponent = digits.length - 1 - shortest.scale()
+    val sign = if (d < 0) "-" else ""
+    return "$sign${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
 }
 
 /** `CEILING(x)` and `FLOOR(x)`: an exact number keeps its type with scale 0; a double stays a double. */
