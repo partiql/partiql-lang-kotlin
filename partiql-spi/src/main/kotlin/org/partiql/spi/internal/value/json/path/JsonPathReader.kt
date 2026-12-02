@@ -315,7 +315,9 @@ internal object JsonPathReader {
         PathExpr.ContextVariable, PathExpr.CurrentItem, PathExpr.LastSubscript -> emptyList()
         is PathExpr.NamedVariable, is PathExpr.Literal -> emptyList()
         is PathExpr.Member -> listOf(node.base)
-        is PathExpr.Elements -> listOf(node.base) + (node.subscripts ?: emptyList())
+        is PathExpr.WildcardMember -> listOf(node.base)
+        is PathExpr.Elements -> listOf(node.base) + node.subscripts
+        is PathExpr.WildcardElements -> listOf(node.base)
         is PathExpr.Filter -> listOf(node.base, node.predicate)
         is PathExpr.Method -> listOf(node.base)
         is PathExpr.Unary -> listOf(node.operand)
@@ -460,9 +462,9 @@ internal object JsonPathReader {
                 expr = when (val op = step.accessorOp()) {
                     is MemberAccessorKeyContext -> PathExpr.Member(expr, keyName(op.keyName()))
                     is MemberAccessorStringContext -> PathExpr.Member(expr, string(op.STRING().symbol))
-                    is WildcardMemberAccessorContext -> PathExpr.Member(expr, null)
+                    is WildcardMemberAccessorContext -> PathExpr.WildcardMember(expr)
                     is ArrayAccessorContext -> PathExpr.Elements(expr, op.subscript().map { subscript(it) })
-                    is WildcardArrayAccessorContext -> PathExpr.Elements(expr, null)
+                    is WildcardArrayAccessorContext -> PathExpr.WildcardElements(expr)
                     is FilterExpressionContext -> {
                         predicates++
                         val p = predicate(op.pathPredicate().booleanDisjunction())

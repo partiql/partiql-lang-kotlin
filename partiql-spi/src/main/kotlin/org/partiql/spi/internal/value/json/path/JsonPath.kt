@@ -48,11 +48,17 @@ internal sealed interface PathExpr {
      */
     class Literal(val item: Datum) : PathExpr
 
-    /** `.key` or `."key"`, the `<JSON member accessor>`; `.*`, the `<JSON wildcard member accessor>`, when [key] is null. */
-    data class Member(val base: PathExpr, val key: String?) : PathExpr
+    /** `.key` or `."key"`, the `<JSON member accessor>`. */
+    data class Member(val base: PathExpr, val key: String) : PathExpr
 
-    /** `[...]`, the `<JSON array accessor>`; `[*]`, the `<JSON wildcard array accessor>`, when [subscripts] is null. */
-    data class Elements(val base: PathExpr, val subscripts: List<Subscript>?) : PathExpr
+    /** `.*`, the `<JSON wildcard member accessor>`. */
+    data class WildcardMember(val base: PathExpr) : PathExpr
+
+    /** `[...]`, the `<JSON array accessor>`, with at least one subscript. */
+    data class Elements(val base: PathExpr, val subscripts: List<Subscript>) : PathExpr
+
+    /** `[*]`, the `<JSON wildcard array accessor>`. */
+    data class WildcardElements(val base: PathExpr) : PathExpr
 
     /** `?( ... )`, the `<JSON filter expression>`. */
     data class Filter(val base: PathExpr, val predicate: PathPredicate) : PathExpr

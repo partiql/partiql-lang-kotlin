@@ -27,26 +27,32 @@ internal object JsonPathPrinter {
                 append("(member ")
                 expr(e.base)
                 append(' ')
-                if (e.key == null) append('*') else quoted(e.key)
+                quoted(e.key)
                 append(')')
+            }
+            is PathExpr.WildcardMember -> {
+                append("(member ")
+                expr(e.base)
+                append(" *)")
+            }
+            is PathExpr.WildcardElements -> {
+                append("(elements ")
+                expr(e.base)
+                append(" *)")
             }
             is PathExpr.Elements -> {
                 append("(elements ")
                 expr(e.base)
-                if (e.subscripts == null) {
-                    append(" *")
-                } else {
-                    for (s in e.subscripts) {
+                for (s in e.subscripts) {
+                    append(' ')
+                    if (s.to == null) {
+                        expr(s.from)
+                    } else {
+                        append("(to ")
+                        expr(s.from)
                         append(' ')
-                        if (s.to == null) {
-                            expr(s.from)
-                        } else {
-                            append("(to ")
-                            expr(s.from)
-                            append(' ')
-                            expr(s.to)
-                            append(')')
-                        }
+                        expr(s.to)
+                        append(')')
                     }
                 }
                 append(')')
