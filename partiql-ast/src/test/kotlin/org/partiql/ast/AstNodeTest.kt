@@ -115,6 +115,19 @@ class AstNodeTest {
     @Suppress("DEPRECATION")
     fun exprJsonParse() = assertNullSafe(Ast.exprJsonParse(lit(), uniqueKeys = true))
 
+    // Every optional clause of the JSON query operators is null here, and getChildren() must skip it.
+    @Test
+    @Suppress("DEPRECATION")
+    fun exprJsonValue() = assertNullSafe(Ast.exprJsonValue(lit(), "lax $", listOf(Ast.jsonPassing(lit(), Identifier.Simple.regular("i")))))
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun exprJsonQuery() = assertNullSafe(Ast.exprJsonQuery(lit(), "lax $"))
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun exprJsonExists() = assertNullSafe(Ast.exprJsonExists(lit(), "lax $"))
+
     @Test
     fun exprWindow() = assertNullSafe(
         @Suppress("DEPRECATION")
@@ -388,7 +401,10 @@ class AstNodeTest {
             "org.partiql.ast.expr.ExprExtract",
             "org.partiql.ast.expr.ExprInCollection",
             "org.partiql.ast.expr.ExprIsType",
+            "org.partiql.ast.expr.ExprJsonExists",
             "org.partiql.ast.expr.ExprJsonParse",
+            "org.partiql.ast.expr.ExprJsonQuery",
+            "org.partiql.ast.expr.ExprJsonValue",
             "org.partiql.ast.expr.ExprLike",
             "org.partiql.ast.expr.ExprLit",
             "org.partiql.ast.expr.ExprMap",
@@ -418,6 +434,10 @@ class AstNodeTest {
             "org.partiql.ast.expr.ExprWindow",
             "org.partiql.ast.expr.ExprWindow.Over",
             "org.partiql.ast.expr.ExprWindowFunction",
+            "org.partiql.ast.expr.JsonBehavior",
+            "org.partiql.ast.expr.JsonPassing",
+            "org.partiql.ast.expr.JsonQuotes",
+            "org.partiql.ast.expr.JsonWrapper",
             "org.partiql.ast.expr.PathStep.AllElements",
             "org.partiql.ast.expr.PathStep.AllFields",
             "org.partiql.ast.expr.PathStep.Element",

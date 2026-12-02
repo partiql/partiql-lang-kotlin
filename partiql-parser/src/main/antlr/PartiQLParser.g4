@@ -896,6 +896,9 @@ exprPrimary
     | dateFunction               # ExprPrimaryBase
     | trimFunction               # ExprPrimaryBase
     | jsonParse                  # ExprPrimaryBase
+    | jsonValue                  # ExprPrimaryBase
+    | jsonQuery                  # ExprPrimaryBase
+    | jsonExists                 # ExprPrimaryBase
     | functionCall               # ExprPrimaryBase
     | exprPrimary pathStep+      # ExprPrimaryPath
     | exprGraphMatchMany         # ExprPrimaryBase
@@ -1124,6 +1127,63 @@ trimFunction
 jsonParse
     : JSON PAREN_LEFT expr ( FORMAT JSON )? ( uniqueness=( WITH | WITHOUT ) UNIQUE KEYS? )? PAREN_RIGHT;
 
+/**
+ * JSON_VALUE, JSON_QUERY and JSON_EXISTS, SQL:2023's query operators (Subclauses 6.28, 6.35 and 8.23), as the JSON
+ * type RFC (partiql/partiql-lang#107) specifies them. They come before functionCall in exprPrimary. The path is a
+ * string literal (json_path_string in the RFC). Clauses must come in the order SQL:2023 gives.
+ */
+jsonApiCommon
+    : input=expr ( FORMAT JSON )? COMMA path=LITERAL_STRING ( PASSING jsonPassing ( COMMA jsonPassing )* )?;
+
+jsonPassing
+    : expr ( format=FORMAT JSON )? AS symbolPrimitive;
+
+jsonValue
+    : JSON_VALUE PAREN_LEFT jsonApiCommon
+      ( RETURNING type )?
+      ( onEmpty=jsonValueBehavior ON EMPTY )?
+      ( onError=jsonValueBehavior ON ERROR )?
+      PAREN_RIGHT;
+
+jsonValueBehavior
+    : ERROR
+    | NULL
+    | DEFAULT expr
+    ;
+
+jsonQuery
+    : JSON_QUERY PAREN_LEFT jsonApiCommon
+      ( RETURNING type ( FORMAT JSON )? )?
+      ( jsonWrapper WRAPPER )?
+      ( quotes=( KEEP | OMIT ) QUOTES ( ON SCALAR STRING )? )?
+      ( onEmpty=jsonQueryBehavior ON EMPTY )?
+      ( onError=jsonQueryBehavior ON ERROR )?
+      PAREN_RIGHT;
+
+jsonWrapper
+    : WITHOUT ARRAY?                                       # JsonWrapperWithout
+    | WITH kind=( CONDITIONAL | UNCONDITIONAL )? ARRAY?    # JsonWrapperWith
+    ;
+
+jsonQueryBehavior
+    : ERROR
+    | NULL
+    | EMPTY ARRAY
+    | EMPTY OBJECT
+    ;
+
+jsonExists
+    : JSON_EXISTS PAREN_LEFT jsonApiCommon
+      ( onError=jsonExistsBehavior ON ERROR )?
+      PAREN_RIGHT;
+
+jsonExistsBehavior
+    : TRUE
+    | FALSE
+    | UNKNOWN
+    | ERROR
+    ;
+
 dateFunction
     : func=(DATE_ADD|DATE_DIFF) PAREN_LEFT dt=extractField COMMA expr COMMA expr PAREN_RIGHT;
 
@@ -1201,7 +1261,8 @@ nonReserved
     | G | GENERATED | GRANTED
     | HIERARCHY
     | IGNORE | IMPLEMENTATION | INSENSITIVE | INSTANCE | INSTANTIABLE | INVOKER
-    | JSON
+    | JSON | JSON_EXISTS | JSON_QUERY | JSON_VALUE
+    | CONDITIONAL | EMPTY | ERROR | KEEP | OBJECT | OMIT | PASSING | QUOTES | SCALAR | UNCONDITIONAL | WRAPPER
     | K | KEY_MEMBER | KEY_TYPE | KEYS
     | LENGTH | LOWER
     | M | MAX | MIN | MESSAGE_LENGTH | MESSAGE_OCTET_LENGTH | MESSAGE_TEXT

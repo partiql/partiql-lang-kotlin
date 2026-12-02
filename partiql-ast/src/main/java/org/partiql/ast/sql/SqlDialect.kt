@@ -74,7 +74,10 @@ import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonExists
 import org.partiql.ast.expr.ExprJsonParse
+import org.partiql.ast.expr.ExprJsonQuery
+import org.partiql.ast.expr.ExprJsonValue
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -99,6 +102,10 @@ import org.partiql.ast.expr.ExprValues
 import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.ExprVariant
 import org.partiql.ast.expr.ExprWindowFunction
+import org.partiql.ast.expr.JsonBehavior
+import org.partiql.ast.expr.JsonPassing
+import org.partiql.ast.expr.JsonQuotes
+import org.partiql.ast.expr.JsonWrapper
 import org.partiql.ast.expr.PathStep
 import org.partiql.ast.expr.TruthValue
 
@@ -756,6 +763,68 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         }
         t = t concat ")"
         return t
+    }
+
+    /** `input, 'path' [PASSING v [FORMAT JSON] AS name, ...]`, the `<JSON API common syntax>`. */
+    @Suppress("DEPRECATION")
+    private fun jsonApiCommon(input: Expr, path: String, passing: List<JsonPassing>, tail: SqlBlock): SqlBlock {
+        var t = visitExprWrapped(input, tail)
+        t = t concat ", '${path.replace("'", "''")}'"
+        passing.forEachIndexed { i, p ->
+            t = t concat (if (i == 0) " PASSING " else ", ")
+            t = visitExprWrapped(p.value, t)
+            if (p.isFormatJson) t = t concat " FORMAT JSON"
+            t = t concat " AS "
+            t = visitIdentifierSimple(p.name, t)
+        }
+        return t
+    }
+
+    /** An `ON EMPTY` or `ON ERROR` behavior, such as `DEFAULT 0 ON EMPTY` or `EMPTY ARRAY ON ERROR`. */
+    @Suppress("DEPRECATION")
+    private fun jsonBehavior(behavior: JsonBehavior?, default: Expr?, on: String, tail: SqlBlock): SqlBlock {
+        if (behavior == null) return tail
+        var t = tail
+        t = when (behavior.code()) {
+            JsonBehavior.DEFAULT -> visitExprWrapped(default!!, t concat " DEFAULT ")
+            JsonBehavior.EMPTY_ARRAY -> t concat " EMPTY ARRAY"
+            JsonBehavior.EMPTY_OBJECT -> t concat " EMPTY OBJECT"
+            else -> t concat " ${behavior.name()}"
+        }
+        return t concat " ON $on"
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonValue(node: ExprJsonValue, tail: SqlBlock): SqlBlock {
+        var t = jsonApiCommon(node.input, node.path, node.passing, tail concat "JSON_VALUE(")
+        node.returning?.let { t = visitDataType(it, t concat " RETURNING ") }
+        t = jsonBehavior(node.onEmpty, node.onEmptyDefault, "EMPTY", t)
+        t = jsonBehavior(node.onError, node.onErrorDefault, "ERROR", t)
+        return t concat ")"
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonQuery(node: ExprJsonQuery, tail: SqlBlock): SqlBlock {
+        var t = jsonApiCommon(node.input, node.path, node.passing, tail concat "JSON_QUERY(")
+        node.returning?.let { t = visitDataType(it, t concat " RETURNING ") }
+        node.wrapper?.let {
+            t = t concat when (it.code()) {
+                JsonWrapper.WITHOUT -> " WITHOUT ARRAY WRAPPER"
+                JsonWrapper.CONDITIONAL -> " WITH CONDITIONAL ARRAY WRAPPER"
+                else -> " WITH UNCONDITIONAL ARRAY WRAPPER"
+            }
+        }
+        node.quotes?.let { t = t concat (if (it.code() == JsonQuotes.OMIT) " OMIT QUOTES" else " KEEP QUOTES") }
+        t = jsonBehavior(node.onEmpty, null, "EMPTY", t)
+        t = jsonBehavior(node.onError, null, "ERROR", t)
+        return t concat ")"
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonExists(node: ExprJsonExists, tail: SqlBlock): SqlBlock {
+        var t = jsonApiCommon(node.input, node.path, node.passing, tail concat "JSON_EXISTS(")
+        t = jsonBehavior(node.onError, null, "ERROR", t)
+        return t concat ")"
     }
 
     override fun visitExprTrim(node: ExprTrim, tail: SqlBlock): SqlBlock {
