@@ -99,10 +99,21 @@ import java.math.BigInteger
 internal object JsonPathReader {
 
     /**
-     * Parentheses, brackets and prefix operators (`+`, `-`, `!`) nested deeper than this are rejected before the path
-     * is parsed, so a deep path can't overflow the stack of the parser or the evaluator. Each level of `(` or `[`
-     * costs about eight frames of the generated parser, so 64 levels fit well inside a 512 KB thread stack, a
-     * common `-Xss` for thread pools. Real paths nest a few levels.
+     * The deepest nesting of parentheses, brackets and prefix operators (`+`, `-`, `!`) a path may have. A path that
+     * nests deeper raises [PError.JSON_LIMIT_EXCEEDED], in both modes, when the query is planned.
+     *
+     * SQL:2023 sets no limit; this is a resource limit of PartiQL's, like the JSON text parser's
+     * [JsonTextParser.MAX_DEPTH], and the JSON type RFC makes such limits an error in both modes.
+     *
+     * Why 64: the reader checks nesting on the tokens, before ANTLR parses, because the generated parser and the
+     * evaluator recurse once per level, and a [StackOverflowError] would reach the host as an `Error`, not a
+     * [PError]. Each level of `(` or `[` costs about eight frames of the generated parser. Measured on JDK 17, a
+     * 512 KB thread stack (a common `-Xss` for thread pools) fits 236 levels of parentheses and 248 of brackets, and a
+     * 256 KB stack fits 96 levels of brackets, so 255, the JSON text limit, overflowed. 64 leaves room for the
+     * evaluator and for the frames the caller already has on its stack. A real path nests a few levels.
+     *
+     * Raising it needs the parse and the evaluation to run on a thread with a bigger stack, or a parser that doesn't
+     * recurse per level. The tests run paths at the limit on a 512 KB thread.
      */
     internal const val MAX_NESTING = 64
 
