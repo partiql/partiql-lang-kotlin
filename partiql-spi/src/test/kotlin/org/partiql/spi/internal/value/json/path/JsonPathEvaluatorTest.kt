@@ -362,6 +362,21 @@ class JsonPathEvaluatorTest {
     }
 
     @Test
+    fun `a path at the nesting limit runs on a 512 KB thread stack`() {
+        val n = JsonPathReader.MAX_NESTING
+        val paths = listOf(
+            "lax $" + " ? (exists(@".repeat(n / 2) + "))".repeat(n / 2),
+            "lax " + "(".repeat(n) + "$" + ")".repeat(n),
+            "lax $" + "[$".repeat(n - 1) + "[0]" + "]".repeat(n - 1),
+        )
+        var thrown: Throwable? = null
+        val t = Thread(null, { try { paths.forEach { run(it, json("[0]")) } } catch (e: Throwable) { thrown = e } }, "small-stack", 512L * 1024)
+        t.start()
+        t.join()
+        thrown?.let { throw it }
+    }
+
+    @Test
     fun `a nested subscript is evaluated once`() {
         // Evaluating each subscript twice made this 2^60 steps.
         val n = JsonPathReader.MAX_NESTING - 4
