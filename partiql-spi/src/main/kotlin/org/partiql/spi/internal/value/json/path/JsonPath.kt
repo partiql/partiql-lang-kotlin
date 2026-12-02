@@ -39,8 +39,14 @@ internal sealed interface PathExpr {
     /** `$name`, a `<JSON path named variable>`. [name] has no `$`. */
     data class NamedVariable(val name: String) : PathExpr
 
-    /** A `<JSON path literal>`: an SQL/JSON scalar or SQL/JSON null, a value of type `JSON`. */
-    data class Literal(val item: Datum) : PathExpr
+    /**
+     * A `<JSON path literal>`: an SQL/JSON scalar or SQL/JSON null, a value of type `JSON`.
+     *
+     * Not a data class: [Datum] doesn't define value equality, so a generated `equals` would compare some literals by
+     * value and others by identity. Two literals are equal only if they are the same object; compare paths by their
+     * printed form, [JsonPathPrinter], instead.
+     */
+    class Literal(val item: Datum) : PathExpr
 
     /** `.key` or `."key"`, the `<JSON member accessor>`; `.*`, the `<JSON wildcard member accessor>`, when [key] is null. */
     data class Member(val base: PathExpr, val key: String?) : PathExpr
