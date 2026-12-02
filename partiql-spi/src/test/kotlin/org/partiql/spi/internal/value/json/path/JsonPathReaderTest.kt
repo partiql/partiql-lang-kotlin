@@ -23,6 +23,15 @@ class JsonPathReaderTest {
     private fun syntaxError(path: String): JsonPathSyntaxException =
         assertThrows<JsonPathSyntaxException>(path.take(60)) { JsonPathReader.read(path) }
 
+    /** Runs [block] on a thread with a 512 KB stack, and rethrows what it throws. */
+    private fun onSmallStack(block: () -> Unit) {
+        var thrown: Throwable? = null
+        val t = Thread(null, { try { block() } catch (e: Throwable) { thrown = e } }, "small-stack", 512L * 1024)
+        t.start()
+        t.join()
+        thrown?.let { throw it }
+    }
+
     private fun error(path: String): PError =
         assertThrows<PRuntimeException>(path.take(60)) { JsonPathReader.read(path) }.error
 
@@ -112,11 +121,15 @@ class JsonPathReaderTest {
     }
 
     @Test
-    fun `nesting up to the limit is accepted`() {
+    fun `nesting up to the limit is accepted on a 512 KB thread stack`() {
         val n = JsonPathReader.MAX_NESTING
-        read("lax " + "(".repeat(n) + "$" + ")".repeat(n))
-        read("lax " + "- ".repeat(n) + "1")
-        read("lax $" + "[$".repeat(n) + "]".repeat(n))
+        onSmallStack {
+            read("lax " + "(".repeat(n) + "$" + ")".repeat(n))
+            read("lax " + "- ".repeat(n) + "1")
+            read("lax $" + "[$".repeat(n) + "]".repeat(n))
+            read("lax $" + " ? (exists(@".repeat(n / 2) + "))".repeat(n / 2))
+            read("lax $ ? (" + "!(".repeat(n - 2) + "@ == 1" + ")".repeat(n - 1))
+        }
     }
 
     @Test

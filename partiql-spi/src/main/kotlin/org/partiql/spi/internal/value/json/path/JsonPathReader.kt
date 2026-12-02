@@ -94,10 +94,11 @@ internal object JsonPathReader {
 
     /**
      * Parentheses, brackets and prefix operators (`+`, `-`, `!`) nested deeper than this are rejected before the path
-     * is parsed, so a deep path can't overflow the parser's stack. It matches [JsonTextParser.MAX_DEPTH], the nesting
-     * limit for JSON text.
+     * is parsed, so a deep path can't overflow the stack of the parser or the evaluator. Each level of `(` or `[`
+     * costs about eight frames of the generated parser, so 64 levels fit well inside a 512 KB thread stack, a
+     * common `-Xss` for thread pools. Real paths nest a few levels.
      */
-    internal const val MAX_NESTING = 255
+    internal const val MAX_NESTING = 64
 
     /**
      * An AST deeper than this is rejected, so that walking it can't overflow the stack. A chain of steps, such as
