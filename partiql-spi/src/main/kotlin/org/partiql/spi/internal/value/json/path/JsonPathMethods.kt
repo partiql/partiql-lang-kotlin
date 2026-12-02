@@ -288,16 +288,35 @@ private fun toText(item: Datum): String {
     throw PathFailure(JsonPathSqlState.NON_STRING_ITEM, ".string() on ${kind(item)}")
 }
 
+/**
+ * The decimal with the fewest significant digits that reads back as [d], a positive finite double; of two with that
+ * many digits, the one nearer [d]'s exact value. `Double.toString` isn't always the shortest before Java 19: on Java
+ * 11 and 17, `1e23` prints as `9.999999999999999E22`.
+ *
+ * The decimals that read back as [d] form one interval around its exact value. So if any decimal with `p` significant
+ * digits is in it, so is one of the two `p`-digit neighbors of the exact value, the one just below or just above, and
+ * trying both for `p` from 1 up finds the shortest. Trying only the nearer one misses cases: for
+ * `5.6843418860808015E-14`, 16 digits round half-even down to a decimal that doesn't read back, while the one above,
+ * `5.684341886080802E-14`, does. Seventeen digits always read back.
+ */
+private fun shortestDecimal(d: Double): BigDecimal {
+    val exact = BigDecimal(d)
+    for (p in 1..17) {
+        val below = exact.round(MathContext(p, RoundingMode.DOWN))
+        val above = exact.round(MathContext(p, RoundingMode.UP))
+        val fits = listOf(below, above).filter { it.toDouble() == d }
+        if (fits.isNotEmpty()) {
+            return fits.minWith(compareBy<BigDecimal> { (it - exact).abs() }.thenBy { it.unscaledValue().testBit(0) })
+                .stripTrailingZeros()
+        }
+    }
+    error("17 significant digits always read back as a double")
+}
+
 /** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
 private fun approximateLiteral(d: Double): String {
     if (d == 0.0) return "0E0"
-    // The fewest significant digits that read back as d. Double.toString isn't always the shortest before Java 19:
-    // on Java 11 and 17, 1e23 prints as 9.999999999999999E22. 17 digits always read back.
-    val exact = BigDecimal(Math.abs(d))
-    val shortest = (1..17).asSequence()
-        .map { exact.round(MathContext(it, RoundingMode.HALF_EVEN)) }
-        .first { it.toDouble() == Math.abs(d) }
-        .stripTrailingZeros()
+    val shortest = shortestDecimal(Math.abs(d))
     val digits = shortest.unscaledValue().toString()
     val exponent = digits.length - 1 - shortest.scale()
     val sign = if (d < 0) "-" else ""

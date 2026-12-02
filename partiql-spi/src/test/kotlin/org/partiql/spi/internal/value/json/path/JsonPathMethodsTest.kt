@@ -20,6 +20,7 @@ import java.time.OffsetDateTime
 import java.time.OffsetTime
 import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Tests for the item methods of SQL:2023 Subclause 9.46, General Rule 11g.ii.6, in lax and strict mode. */
 class JsonPathMethodsTest {
@@ -145,6 +146,7 @@ class JsonPathMethodsTest {
             case("lax $.string()", "1.5e0", "(\"1.5E0\")"),
             case("lax $.string()", "1e2", "(\"1.0E2\")"),
             case("lax $.string()", "1e23", "(\"1.0E23\")"), // Double.toString gives 9.999999999999999E22 on Java 11 and 17
+            case("lax $.string()", "5.6843418860808015e-14", "(\"5.684341886080802E-14\")"), // the 16-digit neighbor above
             case("lax $.string()", "4.9e-324", "(\"5.0E-324\")"), // the shortest digits that read back
             case("lax $.string()", "0.1e0", "(\"1.0E-1\")"),
             case("lax $.string()", "-1e-7", "(\"-1.0E-7\")"),
@@ -347,6 +349,36 @@ class JsonPathMethodsTest {
         assertEquals(listOf("error 22018", "error 22018"), result)
         // So a lax filter drops it, as it drops a short non-numeric string.
         assertEquals("(5)", run("lax $[*] ? (@.double() > 0)", Datum.jsonArray(listOf(letters, json("5")))))
+    }
+
+    @Test
+    fun `string() writes the shortest digits that read back`() {
+        // Powers of two are the hard cases: the gap to the double below is half the gap above, so the decimal nearest
+        // the exact value can read back as a neighbor. 2^-44 is 5.6843418860808015E-14. Each power of two, its two
+        // neighbors, and random doubles are checked against the definition: it reads back, and no decimal with one
+        // digit fewer does.
+        val path = JsonPathEvaluator(JsonPathReader.read("lax $.string()"))
+        val random = java.util.Random(42)
+        val powers = (-1074..1023).flatMap { e ->
+            val p = Math.scalb(1.0, e)
+            listOf(p, Math.nextUp(p), Math.nextDown(p))
+        }
+        val randoms = List(50_000) { java.lang.Double.longBitsToDouble(random.nextLong()) }
+        for (candidate in powers + randoms) {
+            val d = if (candidate.isFinite() && candidate != 0.0) candidate else 1.5
+            val result = path.evaluate(Datum.jsonScalar(Datum.doublePrecision(d))) as JsonPathResult.Sequence
+            val text = result.items.single().jsonScalar.string
+            assertEquals(d, text.toDouble(), text)
+            // No decimal with one digit fewer reads back: neither neighbor of the exact value.
+            val digits = text.substringBefore('E').replace(".", "").replace("-", "").trimEnd('0').length
+            if (digits > 1) {
+                val exact = java.math.BigDecimal(Math.abs(d))
+                for (mode in listOf(java.math.RoundingMode.DOWN, java.math.RoundingMode.UP)) {
+                    val shorter = exact.round(java.math.MathContext(digits - 1, mode)).toDouble()
+                    assertTrue(shorter != Math.abs(d), "$text has a shorter spelling")
+                }
+            }
+        }
     }
 
     @Test
