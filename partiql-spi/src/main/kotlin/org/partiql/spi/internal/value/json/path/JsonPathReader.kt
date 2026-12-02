@@ -76,6 +76,7 @@ import org.partiql.spi.internal.value.json.path.antlr.JsonPathParser.UnaryPrefix
 import org.partiql.spi.internal.value.json.path.antlr.JsonPathParser.UnknownPredicateContext
 import org.partiql.spi.internal.value.json.path.antlr.JsonPathParser.WildcardArrayAccessorContext
 import org.partiql.spi.internal.value.json.path.antlr.JsonPathParser.WildcardMemberAccessorContext
+import org.partiql.spi.utils.IntervalUtils
 import org.partiql.spi.value.Datum
 import java.math.BigInteger
 
@@ -140,7 +141,7 @@ internal object JsonPathReader {
     internal const val MAX_DECIMAL_PRECISION = 38
 
     /** The most fractional-second digits a PartiQL datetime holds (nanoseconds), for `.time(p)` and the others. */
-    internal const val MAX_FRACTIONAL_SECONDS_PRECISION = 9
+    internal const val MAX_FRACTIONAL_SECONDS_PRECISION = IntervalUtils.NANO_MAX_PRECISION
 
     /**
      * Reads [text], a path string such as `'lax $.items[0].sku'`.

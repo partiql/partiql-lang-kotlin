@@ -10,6 +10,7 @@ import org.partiql.spi.internal.value.json.path.JsonPathItems.kind
 import org.partiql.spi.internal.value.json.path.JsonPathItems.scalarNumber
 import org.partiql.spi.internal.value.json.path.JsonPathItems.stringOf
 import org.partiql.spi.types.PType
+import org.partiql.spi.utils.IntervalUtils
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field
 import org.partiql.spi.value.JsonKind
@@ -288,8 +289,7 @@ private fun approximateLiteral(d: Double): String {
 /** `CEILING(x)` and `FLOOR(x)`: an exact number keeps its type with scale 0; a double stays a double. */
 private fun round(v: Datum, mode: RoundingMode): Datum = when (v.type.code()) {
     PType.DOUBLE -> Datum.doublePrecision(if (mode == RoundingMode.CEILING) Math.ceil(v.double) else Math.floor(v.double))
-    PType.REAL -> Datum.real((if (mode == RoundingMode.CEILING) Math.ceil(v.float.toDouble()) else Math.floor(v.float.toDouble())).toFloat())
-    PType.DECIMAL, PType.NUMERIC -> {
+    PType.DECIMAL -> {
         val r = v.bigDecimal.setScale(0, mode)
         Datum.decimal(r, maxOf(v.type.precision - v.type.scale + 1, r.precision(), 1), 0)
     }
@@ -300,16 +300,13 @@ private fun round(v: Datum, mode: RoundingMode): Datum = when (v.type.code()) {
 private fun abs(v: Datum): Datum = when (v.type.code()) {
     PType.INTEGER -> if (v.int == Int.MIN_VALUE) outOfRange(v.int, v.type) else Datum.integer(Math.abs(v.int))
     PType.BIGINT -> if (v.long == Long.MIN_VALUE) outOfRange(v.long, v.type) else Datum.bigint(Math.abs(v.long))
-    PType.TINYINT -> Datum.smallint(Math.abs(v.byte.toInt()).toShort())
-    PType.SMALLINT -> Datum.integer(Math.abs(v.short.toInt()))
     PType.DOUBLE -> Datum.doublePrecision(Math.abs(v.double))
-    PType.REAL -> Datum.real(Math.abs(v.float))
-    PType.NUMERIC -> Datum.numeric(v.bigDecimal.abs(), v.type.precision, v.type.scale)
-    else -> Datum.decimal(v.bigDecimal.abs(), v.type.precision, v.type.scale)
+    PType.DECIMAL -> Datum.decimal(v.bigDecimal.abs(), v.type.precision, v.type.scale)
+    else -> error("not a number: ${v.type}")
 }
 
 /** `CAST(x AS DATE)` from a string (Subclause 6.13 GR 14a). */
-private fun toDate(s: String): Datum = Datum.date(parseDate(unquote(s, "DATE")) ?: invalidDatetime())
+private fun toDate(s: String): Datum = Datum.date(parseDate(unquote(s, DATE_LITERAL)) ?: invalidDatetime())
 
 /**
  * `.time()`, `.time_tz()`, `.timestamp()` and `.timestamp_tz()` (GR 11g.ii.6.C.XVI to XIX): `CAST` from a string.
@@ -325,33 +322,42 @@ private fun toDatetime(item: Datum, kind: DatetimeKind, precision: Int?): Datum 
         throw PErrors.featureNotSupportedException(".${kind.name.lowercase()}() on a number in an SQL/JSON path")
     }
     val s = string(item, sqlState, ".${kind.name.lowercase()}()")
-    val p = precision ?: if (time) 0 else 6
-    val text = unquote(s, if (time) "TIME" else "TIMESTAMP")
-    val parsed = (if (time) parseTime(text) else parseTimestamp(text)) ?: invalidDatetime()
-    val (local, offset) = parsed
-    if (withZone && offset == null) {
-        throw PErrors.featureNotSupportedException(
+    val p = precision ?: if (time) DEFAULT_TIME_PRECISION else DEFAULT_TIMESTAMP_PRECISION
+    val noZone = {
+        PErrors.featureNotSupportedException(
             "a datetime string with no time zone cast to a type with one in an SQL/JSON path, which needs the session's time zone"
         )
     }
-    return when (kind) {
-        // A value with a time zone keeps its local fields when cast to a type without one (Subclause 6.13 GR 16c).
-        DatetimeKind.TIME -> Datum.time(truncate(local as LocalTime, p), p)
-        DatetimeKind.TIME_TZ -> Datum.timez(OffsetTime.of(truncate(local as LocalTime, p), offset), p)
-        DatetimeKind.TIMESTAMP -> Datum.timestamp(truncate(local as LocalDateTime, p), p)
-        DatetimeKind.TIMESTAMP_TZ -> Datum.timestampz(OffsetDateTime.of(truncate(local as LocalDateTime, p), offset), p)
+    // A value with a time zone keeps its local fields when cast to a type without one (Subclause 6.13 GR 16c).
+    if (time) {
+        val (local, offset) = parseTime(unquote(s, TIME_LITERAL)) ?: invalidDatetime()
+        val t = truncate(local, p)
+        if (!withZone) return Datum.time(t, p)
+        return Datum.timez(OffsetTime.of(t, offset ?: throw noZone()), p)
     }
+    val (local, offset) = parseTimestamp(unquote(s, TIMESTAMP_LITERAL)) ?: invalidDatetime()
+    val t = truncate(local, p)
+    if (!withZone) return Datum.timestamp(t, p)
+    return Datum.timestampz(OffsetDateTime.of(t, offset ?: throw noZone()), p)
 }
+
+/** The precision of `TIME` and `TIMESTAMP` when none is given (SQL:2023 Subclause 6.1, Syntax Rule 38). */
+private const val DEFAULT_TIME_PRECISION = 0
+private const val DEFAULT_TIMESTAMP_PRECISION = 6
 
 private fun invalidDatetime(): Nothing =
     throw PathFailure(JsonPathSqlState.INVALID_DATETIME_FORMAT, "the string is not a valid datetime of the type")
 
 /** Removes a datetime literal's key word and quotes, such as `DATE '2024-01-01'`, which SQL's `CAST` also accepts. */
-private fun unquote(s: String, keyWord: String): String {
+private fun unquote(s: String, literal: Regex): String {
     val t = s.trim(' ')
-    val m = Regex("(?i)$keyWord *'(.*)'").matchEntire(t) ?: return t
+    val m = literal.matchEntire(t) ?: return t
     return m.groupValues[1].trim(' ')
 }
+
+private val DATE_LITERAL = Regex("(?i)DATE *'(.*)'")
+private val TIME_LITERAL = Regex("(?i)TIME *'(.*)'")
+private val TIMESTAMP_LITERAL = Regex("(?i)TIMESTAMP *'(.*)'")
 
 private val DATE = Regex("([0-9]+)-([0-9]+)-([0-9]+)")
 private val TIME = Regex("([0-9]+):([0-9]+):([0-9]+)(?:\\.([0-9]*))?(?:([+-])([0-9]+):([0-9]+))?")
@@ -402,6 +408,7 @@ private fun truncate(t: LocalTime, precision: Int): LocalTime = t.withNano(trunc
 private fun truncate(t: LocalDateTime, precision: Int): LocalDateTime = t.withNano(truncateNanos(t.nano, precision))
 
 private fun truncateNanos(nanos: Int, precision: Int): Int {
-    val unit = BigInteger.TEN.pow(9 - minOf(precision, 9)).toInt()
+    val max = IntervalUtils.NANO_MAX_PRECISION
+    val unit = BigInteger.TEN.pow(max - minOf(precision, max)).toInt()
     return nanos / unit * unit
 }
