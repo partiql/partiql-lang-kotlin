@@ -192,6 +192,14 @@ class JsonPathEvaluatorTest {
             case("lax -$.x", "{}", "()"),
             case("lax -$", "-2147483648", "error 22003"),
             case("lax -2147483648", "{}", "(-2147483648L)"),
+            // The other integer boundaries, as PartiQL's own operators check them.
+            case("lax -$", "-9223372036854775808", "error 22003"),
+            case("lax -$", "9223372036854775807", "(-9223372036854775807L)"),
+            case("lax $ - 1", "-2147483648", "error 22003"),
+            case("lax $ / -1", "-2147483648", "error 22003"),
+            case("lax $ % -1", "-2147483648", "(0)"),
+            case("lax $ + 1", "9223372036854775807", "error 22003"),
+            case("lax $ / -1", "-9223372036854775808", "error 22003"),
 
             // Filters
             case("lax $.items[*] ? (@.price > 5).sku", P, "(\"A1\")"),
