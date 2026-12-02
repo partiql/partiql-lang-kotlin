@@ -101,6 +101,14 @@ class JsonPathReaderTest {
     }
 
     @Test
+    fun `a syntax error anywhere wins over a deferred form`() {
+        // Wherever the unsupported part is, an invalid path is a syntax error.
+        assertEquals(19, syntaxError("lax $.datetime() + last").position)
+        assertEquals(29, syntaxError("lax $ ? (@ like_regex \"a\") + @").position)
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $.datetime()" + ".a".repeat(JsonPathReader.MAX_DEPTH)).code())
+    }
+
+    @Test
     fun `a deferred form is still a syntax error when the rest is invalid`() {
         syntaxError("lax $ ? (@ like_regex 1)")
         syntaxError("lax $.datetime(1)")

@@ -193,6 +193,9 @@ internal object JsonPathReader {
             variables = builder.variables,
         )
         checkDepth(path.expr)
+        // Only a path that passes every syntax rule and limit reports a part that isn't supported yet, so the error
+        // doesn't depend on where in the path the unsupported part is.
+        builder.unsupported?.let { throw it }
         return path
     }
 
@@ -379,6 +382,13 @@ internal object JsonPathReader {
 
         val variables = LinkedHashSet<String>()
 
+        /** The first part of the path that isn't supported yet, raised after the whole path is checked. */
+        var unsupported: PRuntimeException? = null
+
+        private fun unsupported(feature: String) {
+            if (unsupported == null) unsupported = PErrors.featureNotSupportedException(feature)
+        }
+
         /** How many `<JSON path predicate>`s enclose the current node (Syntax Rule 5). */
         private var predicates = 0
 
@@ -554,7 +564,10 @@ internal object JsonPathReader {
                 JsonPathLexer.STRING_KW -> ItemMethod.String
                 else -> error("unexpected method ${ctx.name.text}")
             }
-            is MethodDatetimeContext -> throw PErrors.featureNotSupportedException("the .datetime() item method in an SQL/JSON path")
+            is MethodDatetimeContext -> {
+                unsupported("the .datetime() item method in an SQL/JSON path")
+                ItemMethod.Type // a stand-in, so the rest of the path is still checked
+            }
             is MethodDecimalContext -> ItemMethod.Decimal(
                 ctx.precision?.let { unsignedInteger(it) },
                 ctx.scale?.let { unsignedInteger(it) },
@@ -626,7 +639,10 @@ internal object JsonPathReader {
 
         private fun nonDelimited(ctx: NonDelimitedPredicateContext): PathPredicate = when (ctx) {
             is ComparisonPredicateContext -> PathPredicate.Comparison(compOp(ctx.compOp().start), wff(ctx.left), wff(ctx.right))
-            is LikeRegexPredicateContext -> throw PErrors.featureNotSupportedException("like_regex in an SQL/JSON path")
+            is LikeRegexPredicateContext -> {
+                unsupported("like_regex in an SQL/JSON path")
+                PathPredicate.Exists(wff(ctx.pathWff())) // a stand-in, so the rest of the path is still checked
+            }
             is StartsWithPredicateContext -> PathPredicate.StartsWith(
                 wff(ctx.pathWff()),
                 if (ctx.initial.type == JsonPathLexer.STRING) {
