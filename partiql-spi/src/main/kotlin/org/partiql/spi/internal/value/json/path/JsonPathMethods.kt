@@ -4,6 +4,11 @@ import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.internal.value.json.JsonTextParser
+import org.partiql.spi.internal.value.json.path.JsonPathItems.STRING_TYPES
+import org.partiql.spi.internal.value.json.path.JsonPathItems.exact
+import org.partiql.spi.internal.value.json.path.JsonPathItems.kind
+import org.partiql.spi.internal.value.json.path.JsonPathItems.scalarNumber
+import org.partiql.spi.internal.value.json.path.JsonPathItems.stringOf
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field

@@ -12,6 +12,12 @@ import org.partiql.spi.function.builtins.FnPlus
 import org.partiql.spi.function.builtins.FnTimes
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.internal.value.json.JsonTextParser
+import org.partiql.spi.internal.value.json.path.JsonPathItems.NUMERIC_TYPES
+import org.partiql.spi.internal.value.json.path.JsonPathItems.STRING_TYPES
+import org.partiql.spi.internal.value.json.path.JsonPathItems.exact
+import org.partiql.spi.internal.value.json.path.JsonPathItems.kind
+import org.partiql.spi.internal.value.json.path.JsonPathItems.scalarNumber
+import org.partiql.spi.internal.value.json.path.JsonPathItems.stringOf
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonItems
@@ -437,39 +443,8 @@ internal class PathFailure(val sqlState: String, val reason: String, cause: PRun
 private val MAX_LONG = BigDecimal.valueOf(Long.MAX_VALUE)
 private val MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE)
 
-/**
- * The numeric and character string types an SQL/JSON scalar can hold ([Datum.jsonScalar]). If `jsonScalar` accepts
- * more, such as `SMALLINT` or `VARCHAR`, these sets and the conversions below widen with it.
- */
-internal val NUMERIC_TYPES = setOf(PType.INTEGER, PType.BIGINT, PType.DECIMAL, PType.DOUBLE)
-internal val STRING_TYPES = setOf(PType.STRING)
-
-/** The SQL value of a numeric SQL/JSON scalar, or null for any other item. */
-internal fun scalarNumber(item: Datum): Datum? =
-    if (item.jsonKind == JsonKind.SCALAR && item.jsonScalar.type.code() in NUMERIC_TYPES) item.jsonScalar else null
-
 /** The value of a numeric SQL/JSON scalar as a `BigDecimal`, or null for any other item. */
 private fun numberOf(item: Datum): BigDecimal? = scalarNumber(item)?.let { exact(it) }
-
-/** The string of a character string SQL/JSON scalar, or null for any other item. */
-internal fun stringOf(item: Datum): String? =
-    if (item.jsonKind == JsonKind.SCALAR && item.jsonScalar.type.code() in STRING_TYPES) item.jsonScalar.string else null
-
-internal fun exact(v: Datum): BigDecimal = when (v.type.code()) {
-    PType.INTEGER -> BigDecimal.valueOf(v.int.toLong())
-    PType.BIGINT -> BigDecimal.valueOf(v.long)
-    PType.DOUBLE -> BigDecimal(v.double) // finite: Datum.jsonScalar rejects Infinity and NaN
-    PType.DECIMAL -> v.bigDecimal
-    else -> error("not a number: ${v.type}")
-}
-
-/** What kind of item [item] is, for an error message. */
-internal fun kind(item: Datum): String = when (item.jsonKind) {
-    JsonKind.NULL -> "null"
-    JsonKind.ARRAY -> "an array"
-    JsonKind.OBJECT -> "an object"
-    else -> "a scalar"
-}
 
 private fun outOfRange(e: PRuntimeException): Nothing = throw when (e.error.code()) {
     PError.NUMERIC_VALUE_OUT_OF_RANGE -> PathFailure(JsonPathSqlState.NUMERIC_VALUE_OUT_OF_RANGE, "a numeric value is out of range", e)
