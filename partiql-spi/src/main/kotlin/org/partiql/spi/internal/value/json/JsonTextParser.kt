@@ -72,6 +72,66 @@ internal object JsonTextParser {
     /** How many tokens are read between two checks for an interrupt. */
     private const val INTERRUPT_CHECK_INTERVAL = 4_096
 
+    /**
+     * Types a number as the PartiQL literal written the same way: `DOUBLE PRECISION` with an exponent, `DECIMAL` with a
+     * fraction, and otherwise `INTEGER`, `BIGINT` or `DECIMAL` by size. An exact number keeps every digit (SQL:2023
+     * Subclause 5.3, Syntax Rule 29). JSON text and SQL/JSON path literals (Subclause 9.45, General Rule 1a) share it,
+     * so a number has the same type in both.
+     *
+     * @throws PRuntimeException [PError.JSON_LIMIT_EXCEEDED] past [MAX_NUMBER_LENGTH] characters, and
+     * [PError.NUMERIC_VALUE_OUT_OF_RANGE] for a number with an exponent that is too large for `DOUBLE PRECISION`.
+     */
+    internal fun numberOf(text: String): Datum {
+        if (text.length > MAX_NUMBER_LENGTH) {
+            throw limit("number length", MAX_NUMBER_LENGTH)
+        }
+        if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
+            val d = text.toDouble()
+            if (d.isInfinite()) {
+                // Only a short preview of the number goes into the error, which may end up in a host's logs.
+                val preview = if (text.length <= MAX_NUMBER_PREVIEW_LENGTH) {
+                    text
+                } else {
+                    text.substring(0, MAX_NUMBER_PREVIEW_LENGTH - "...".length) + "..."
+                }
+                throw PErrors.numericValueOutOfRangeException(preview, PType.doublePrecision())
+            }
+            return Datum.doublePrecision(d) // a number too close to zero, such as 1e-400, is 0.0
+        }
+        if (text.indexOf('.') >= 0) {
+            val dec = BigDecimal(text)
+            return Datum.decimal(dec, dec.precision(), dec.scale()) // as RexConverter types an exact literal
+        }
+        return integerOf(BigInteger(text))
+    }
+
+    /**
+     * Raises [PError.FEATURE_NOT_SUPPORTED] for a lone surrogate, escaped or raw, which the RFC doesn't specify
+     * yet ([partiql/partiql-tests#175](https://github.com/partiql/partiql-tests/issues/175)). [where] names the text in
+     * the message.
+     */
+    internal fun checkSurrogates(s: String, where: String = "JSON text") {
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1])) {
+                i += 2
+                continue
+            }
+            if (Character.isSurrogate(c)) {
+                throw PErrors.featureNotSupportedException("a lone surrogate in $where")
+            }
+            i++
+        }
+    }
+
+    /** Types an integer as the PartiQL literal with the same digits: `INTEGER`, `BIGINT` or `DECIMAL` by size. */
+    internal fun integerOf(n: BigInteger): Datum = when {
+        n.bitLength() < Int.SIZE_BITS -> Datum.integer(n.toInt())
+        n.bitLength() < Long.SIZE_BITS -> Datum.bigint(n.toLong())
+        else -> BigDecimal(n).let { Datum.decimal(it, it.precision(), 0) }
+    }
+
     // Keys are read from untrusted text, so they are not canonicalized (or interned) into the factory's shared
     // symbol table, where they would outlive the parse.
     private val factory: JsonFactory = JsonFactory().disable(JsonFactory.Feature.CANONICALIZE_FIELD_NAMES)
@@ -273,64 +333,11 @@ internal object JsonTextParser {
                 checkSurrogates(s)
                 Datum.jsonScalar(Datum.string(s))
             }
-            JsonToken.VALUE_NUMBER_INT, JsonToken.VALUE_NUMBER_FLOAT -> Datum.jsonScalar(number(parser.text))
+            JsonToken.VALUE_NUMBER_INT, JsonToken.VALUE_NUMBER_FLOAT -> Datum.jsonScalar(numberOf(parser.text))
             JsonToken.VALUE_TRUE -> Datum.jsonScalar(Datum.bool(true))
             JsonToken.VALUE_FALSE -> Datum.jsonScalar(Datum.bool(false))
             JsonToken.VALUE_NULL -> Datum.jsonNull()
             else -> throw invalid(Reasons.NOT_JSON)
-        }
-
-        /**
-         * Types a JSON number as the PartiQL literal written the same way: `DOUBLE PRECISION` with an exponent,
-         * `DECIMAL` with a fraction, and otherwise `INTEGER`, `BIGINT` or `DECIMAL` by size. An exact number keeps
-         * every digit (SQL:2023 Subclause 5.3, Syntax Rule 29).
-         */
-        private fun number(text: String): Datum {
-            if (text.length > MAX_NUMBER_LENGTH) {
-                throw limit("number length", MAX_NUMBER_LENGTH)
-            }
-            if (text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
-                val d = text.toDouble()
-                if (d.isInfinite()) {
-                    // Only a short preview of the number goes into the error, which may end up in a host's logs.
-                    val preview = if (text.length <= MAX_NUMBER_PREVIEW_LENGTH) {
-                        text
-                    } else {
-                        text.substring(0, MAX_NUMBER_PREVIEW_LENGTH - "...".length) + "..."
-                    }
-                    throw PErrors.numericValueOutOfRangeException(preview, PType.doublePrecision())
-                }
-                return Datum.doublePrecision(d) // a number too close to zero, such as 1e-400, is 0.0
-            }
-            if (text.indexOf('.') >= 0) {
-                val dec = BigDecimal(text)
-                return Datum.decimal(dec, dec.precision(), dec.scale()) // as RexConverter types an exact literal
-            }
-            val n = BigInteger(text)
-            return when {
-                n.bitLength() < Int.SIZE_BITS -> Datum.integer(n.toInt())
-                n.bitLength() < Long.SIZE_BITS -> Datum.bigint(n.toLong())
-                else -> BigDecimal(n).let { Datum.decimal(it, it.precision(), 0) }
-            }
-        }
-
-        /**
-         * Raises [PError.FEATURE_NOT_SUPPORTED] for a lone surrogate, escaped or raw, which the RFC doesn't specify
-         * yet ([partiql/partiql-tests#175](https://github.com/partiql/partiql-tests/issues/175)).
-         */
-        private fun checkSurrogates(s: String) {
-            var i = 0
-            while (i < s.length) {
-                val c = s[i]
-                if (Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1])) {
-                    i += 2
-                    continue
-                }
-                if (Character.isSurrogate(c)) {
-                    throw PErrors.featureNotSupportedException("a lone surrogate in JSON text")
-                }
-                i++
-            }
         }
 
         private fun invalid(reason: String) = PErrors.invalidJsonTextException(reason, parser.tokenLocation?.charOffset)
