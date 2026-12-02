@@ -162,6 +162,8 @@ class JsonPathReaderTest {
         val n = JsonPathReader.MAX_NESTING + 1
         // A "-" after a multiplication "*" is a prefix operator, so it counts.
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1 * " + "- ".repeat(n) + "1").code())
+        // So is a "-" after "to", which comes before an operand.
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $[1 to " + "- ".repeat(n - 1) + "1]").code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax " + "(".repeat(n) + "$" + ")".repeat(n)).code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax " + "- ".repeat(n) + "1").code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $" + "[$".repeat(n) + "]".repeat(n)).code())

@@ -284,7 +284,8 @@ internal object JsonPathReader {
         JsonPathLexer.IDENTIFIER -> true
         // "*" ends an operand in ".*" (and "[*]", though "]" follows it); otherwise it is multiplication.
         JsonPathLexer.ASTERISK -> before?.type == JsonPathLexer.PERIOD
-        // A key word ends an operand when it is a key name, a literal or "last".
+        // A key word ends an operand when it is a key name, a literal or "last". "to" comes before an operand.
+        JsonPathLexer.TO -> false
         else -> t.type in KEY_WORDS
     }
 
