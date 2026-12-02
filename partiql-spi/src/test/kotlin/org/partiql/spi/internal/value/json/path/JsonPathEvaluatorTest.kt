@@ -1,5 +1,6 @@
 package org.partiql.spi.internal.value.json.path
 
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -11,6 +12,7 @@ import org.partiql.spi.internal.value.json.JsonTextParser
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonKind
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetTime
@@ -349,6 +351,15 @@ class JsonPathEvaluatorTest {
         assertEquals("(1)", run("lax $" + ".a".repeat(200), json(text)))
         assertEquals("()", run("lax $" + ".a".repeat(depth), json(text)))
         assertEquals("(${depth / 2 + 1})", run("lax 1" + " + 1".repeat(depth / 2), json("{}")))
+    }
+
+    @Test
+    fun `a nested subscript is evaluated once`() {
+        // Evaluating each subscript twice made this 2^60 steps.
+        val n = JsonPathReader.MAX_NESTING - 4
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertEquals("(0)", run("lax $" + "[$".repeat(n) + "[0]" + "]".repeat(n), json("[0]")))
+        }
     }
 
     @Test

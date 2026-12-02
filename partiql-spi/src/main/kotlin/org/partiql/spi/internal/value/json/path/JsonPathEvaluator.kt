@@ -192,7 +192,11 @@ internal class JsonPathEvaluator(private val path: JsonPath) {
                 lastIndex = elements.size - 1
                 try {
                     // All subscripts are read before any element (GR 11g.ii.3.E and F).
-                    val ranges = subscripts.map { s -> index(eval(s.from)) to index(eval(s.to ?: s.from)) }
+                    // Each wff is evaluated once: a nested subscript would otherwise double the work at every level.
+                    val ranges = subscripts.map { s ->
+                        val from = index(eval(s.from))
+                        from to (s.to?.let { index(eval(it)) } ?: from)
+                    }
                     for ((from, to) in ranges) {
                         val bad = from < 0 || from >= elements.size || to < 0 || to >= elements.size || from > to
                         if (bad && strict) {
