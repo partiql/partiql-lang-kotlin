@@ -33,6 +33,8 @@ dependencies {
     testImplementation(Deps.slf4j)
 }
 
+// partiql-parser shades its own copy of ANTLR under org.partiql.parser.thirdparty.antlr, so an application that uses
+// both ships two. Reusing one copy is https://github.com/partiql/partiql-lang-kotlin/issues/2045.
 val relocations = mapOf(
     "org.antlr" to "org.partiql.spi.thirdparty.antlr"
 )
