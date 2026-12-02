@@ -329,6 +329,15 @@ class JsonPathMethodsTest {
         val long = Datum.jsonScalar(Datum.string("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH + 1)))
         val e = assertThrows<PRuntimeException> { run("lax $.number()", long) }
         assertEquals(PError.JSON_LIMIT_EXCEEDED, e.error.code())
+        // A long string with separators is checked before the regexes, which would overflow a small stack.
+        val separators = Datum.jsonScalar(Datum.string("1" + "_1".repeat(100_000)))
+        var thrown: Throwable? = null
+        val t = Thread(null, {
+            thrown = runCatching { run("lax $.integer()", separators) }.exceptionOrNull()
+        }, "small-stack", 512L * 1024)
+        t.start()
+        t.join()
+        assertEquals(PError.JSON_LIMIT_EXCEEDED, (thrown as PRuntimeException).error.code())
     }
 
     @Test

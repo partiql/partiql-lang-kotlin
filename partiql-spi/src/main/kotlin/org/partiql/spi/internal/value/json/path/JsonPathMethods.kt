@@ -162,6 +162,8 @@ private fun string(item: Datum, sqlState: String, method: String): String =
 private fun literal(v: Datum): Datum {
     if (v.type.code() !in STRING_TYPES) return v
     val text = v.string.trim(' ')
+    // Before the regexes, which recurse per repeated group: a JSON string can be millions of characters.
+    JsonTextParser.checkNumberLength(text, "number length")
     if (!SIGNED_NUMERIC_LITERAL.matches(text)) {
         if (T661_T662_LITERAL.matches(text)) {
             throw PErrors.featureNotSupportedException("a hex, octal, binary or underscored numeric string in an SQL/JSON path (T661, T662)")
