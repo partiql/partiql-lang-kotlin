@@ -82,14 +82,21 @@ internal object JsonPathSqlState {
 internal class JsonPathEvaluator(private val path: JsonPath, private val maxItems: Long = MAX_ITEMS) {
 
     /**
-     * Runs the path over [input].
+     * Runs the path over [input], with [variables] for its named variables.
      *
+     * The query operator checks the preconditions, so a failed one is a bug, not a path error:
+     * - [input] is a value of type `JSON`, not SQL `NULL` or `MISSING`; the operator handles those before the path runs.
+     * - [variables] binds every name in [JsonPath.variables] (SQL:2023 Subclause 9.46, Syntax Rule 4), each to a
+     *   sequence of values of type `JSON`.
+     *
+     * @throws IllegalArgumentException when a precondition fails.
      * @throws PRuntimeException only for what isn't a path error: [PError.INTERRUPTED] when the thread is interrupted,
      * [PError.JSON_LIMIT_EXCEEDED] past [MAX_ITEMS] items, and [PError.FEATURE_NOT_SUPPORTED] for a part of the
      * language that isn't supported yet.
      */
     fun evaluate(input: Datum, variables: Map<String, List<Datum>> = emptyMap()): JsonPathResult {
-        require(input.type.code() == PType.JSON) { "The context item must be a value of type JSON, not ${input.type}" }
+        require(input.type.code() == PType.JSON && !input.isNull) { "The context item must be a value of type JSON, not ${input.type}" }
+        path.variables.firstOrNull { it !in variables }?.let { throw IllegalArgumentException("No PASSING argument named $it") }
         return try {
             JsonPathResult.Sequence(Run(path.strict, input, variables, maxItems).eval(path.expr))
         } catch (f: PathFailure) {
@@ -138,7 +145,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
             PathExpr.ContextVariable -> listOf(input)
             PathExpr.CurrentItem -> listOf(current ?: error("'@' outside a filter"))
             PathExpr.LastSubscript -> listOf(Datum.jsonScalar(Datum.integer(lastIndex ?: error("'last' outside a subscript"))))
-            is PathExpr.NamedVariable -> variables[e.name] ?: error("No PASSING argument named ${e.name}")
+            is PathExpr.NamedVariable -> variables.getValue(e.name)
             is PathExpr.Literal -> listOf(e.item)
             is PathExpr.Member -> member(eval(e.base), e.key)
             is PathExpr.WildcardMember -> member(eval(e.base), null)

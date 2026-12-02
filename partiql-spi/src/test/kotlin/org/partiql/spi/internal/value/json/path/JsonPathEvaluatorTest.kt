@@ -398,8 +398,13 @@ class JsonPathEvaluatorTest {
     }
 
     @Test
-    fun `the input must be a value of type JSON`() {
-        assertThrows<IllegalArgumentException> { JsonPathEvaluator(JsonPathReader.read("lax $")).evaluate(Datum.integer(1)) }
+    fun `the input must be a value of type JSON, and every variable bound`() {
+        val evaluator = JsonPathEvaluator(JsonPathReader.read("lax $"))
+        for (input in listOf(Datum.integer(1), Datum.nullValue(PType.json()), Datum.missing())) {
+            assertThrows<IllegalArgumentException>(input.toString()) { evaluator.evaluate(input) }
+        }
+        val withVariable = JsonPathEvaluator(JsonPathReader.read("lax $ ? (@ == \$x)"))
+        assertThrows<IllegalArgumentException> { withVariable.evaluate(json("1")) }
     }
 
     private fun items(path: String, input: Datum, vars: Map<String, List<Datum>>): List<Datum> =

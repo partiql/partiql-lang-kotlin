@@ -74,6 +74,10 @@ class DatumJson implements Datum {
         if (!SCALAR_TYPES.contains(value.getType().code())) {
             throw new IllegalArgumentException("An SQL/JSON scalar cannot have type " + value.getType());
         }
+        // The JSON type RFC: Infinity and NaN can't go into JSON, which has no number for them.
+        if (value.getType().code() == PType.DOUBLE && !Double.isFinite(value.getDouble())) {
+            throw new IllegalArgumentException("An SQL/JSON scalar cannot be Infinity or NaN");
+        }
         return new DatumJson(JsonKind.SCALAR, value, Collections.emptyList(), Collections.emptyList());
     }
 
