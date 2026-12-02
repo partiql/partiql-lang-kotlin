@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PRuntimeException
+import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.internal.value.json.JsonTextParser
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
@@ -143,6 +144,9 @@ class JsonPathMethodsTest {
             case("lax $.string()", "-12345678901234567890.5", "(\"-12345678901234567890.5\")"),
             case("lax $.string()", "1.5e0", "(\"1.5E0\")"),
             case("lax $.string()", "1e2", "(\"1.0E2\")"),
+            case("lax $.string()", "1e23", "(\"1.0E23\")"), // Double.toString gives 9.999999999999999E22 on Java 11 and 17
+            case("lax $.string()", "4.9e-324", "(\"5.0E-324\")"), // the shortest digits that read back
+            case("lax $.string()", "0.1e0", "(\"1.0E-1\")"),
             case("lax $.string()", "-1e-7", "(\"-1.0E-7\")"),
             case("lax $.string()", "123.456e10", "(\"1.23456E12\")"),
             case("lax $.string()", "0e0", "(\"0E0\")"),
@@ -319,9 +323,10 @@ class JsonPathMethodsTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["0x10", "-0X1f", "0o17", "0b101", "0x_F", "1_000", "1_0.5", ".5_1", "1e1_0"])
-    fun `a hex, octal, binary or underscored numeric string is not supported yet`(text: String) {
-        val e = assertThrows<PRuntimeException> { run("lax $.integer()", Datum.jsonScalar(Datum.string(text))) }
-        assertEquals(PError.FEATURE_NOT_SUPPORTED, e.error.code(), text)
+    fun `a hex, octal, binary or underscored numeric string is not a numeric literal`(text: String) {
+        // PartiQL doesn't claim T661 or T662, so these are 22018, which a lax filter absorbs.
+        assertEquals("error 22018", run("lax $.integer()", Datum.jsonScalar(Datum.string(text))), text)
+        assertEquals("(5)", run("lax $[*] ? (@.integer() > 0)", Datum.jsonArray(listOf(Datum.jsonScalar(Datum.string(text)), json("5")))))
     }
 
     @Test
@@ -329,15 +334,40 @@ class JsonPathMethodsTest {
         val long = Datum.jsonScalar(Datum.string("1".repeat(JsonTextParser.MAX_NUMBER_LENGTH + 1)))
         val e = assertThrows<PRuntimeException> { run("lax $.number()", long) }
         assertEquals(PError.JSON_LIMIT_EXCEEDED, e.error.code())
-        // A long string with separators is checked before the regexes, which would overflow a small stack.
-        val separators = Datum.jsonScalar(Datum.string("1" + "_1".repeat(100_000)))
-        var thrown: Throwable? = null
+        // A long string that isn't a numeric literal, with separators or letters, is 22018, on a small stack too.
+        val separators = Datum.jsonScalar(Datum.string("1_".repeat(20_000) + "1"))
+        val letters = Datum.jsonScalar(Datum.string("a".repeat(JsonTextParser.MAX_NUMBER_LENGTH + 1)))
+        var result: Any? = null
         val t = Thread(null, {
-            thrown = runCatching { run("lax $.integer()", separators) }.exceptionOrNull()
+            result = runCatching { listOf(run("strict $.number()", separators), run("strict $.double()", letters)) }
+                .getOrElse { it }
         }, "small-stack", 512L * 1024)
         t.start()
         t.join()
-        assertEquals(PError.JSON_LIMIT_EXCEEDED, (thrown as PRuntimeException).error.code())
+        assertEquals(listOf("error 22018", "error 22018"), result)
+        // So a lax filter drops it, as it drops a short non-numeric string.
+        assertEquals("(5)", run("lax $[*] ? (@.double() > 0)", Datum.jsonArray(listOf(letters, json("5")))))
+    }
+
+    @Test
+    fun `each conversion checks for an interrupt`() {
+        val methods = JsonPathMethods { if (Thread.interrupted()) throw PErrors.interruptedException() }
+        val items = List(100_000) { Datum.jsonScalar(Datum.integer(it)) }
+        Thread.currentThread().interrupt()
+        try {
+            val e = assertThrows<PRuntimeException> { methods.apply(ItemMethod.Integer, items, strict = false) }
+            assertEquals(PError.INTERRUPTED, e.error.code())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test
+    fun `an error names the kind of item`() {
+        val date = Datum.jsonScalar(Datum.date(LocalDate.of(2024, 1, 31)))
+        val r = JsonPathEvaluator(JsonPathReader.read("strict $.string()")).evaluate(date) as JsonPathResult.Failure
+        assertEquals("2202X", r.sqlState)
+        assertEquals(".string() on a date", r.reason)
     }
 
     @Test

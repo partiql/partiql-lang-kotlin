@@ -36,6 +36,16 @@ internal object JsonPathItems {
         JsonKind.NULL -> "null"
         JsonKind.ARRAY -> "an array"
         JsonKind.OBJECT -> "an object"
-        else -> "a scalar"
+        else -> when (item.jsonScalar.type.code()) {
+            in NUMERIC_TYPES -> "a number"
+            in STRING_TYPES -> "a string"
+            PType.BOOL -> "a boolean"
+            PType.DATE -> "a date"
+            PType.TIME -> "a time"
+            PType.TIMEZ -> "a time with time zone"
+            PType.TIMESTAMP -> "a timestamp"
+            PType.TIMESTAMPZ -> "a timestamp with time zone"
+            else -> "a scalar"
+        }
     }
 }

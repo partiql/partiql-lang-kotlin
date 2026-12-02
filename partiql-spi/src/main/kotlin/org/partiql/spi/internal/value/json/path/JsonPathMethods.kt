@@ -16,6 +16,7 @@ import org.partiql.spi.value.Field
 import org.partiql.spi.value.JsonKind
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.MathContext
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -34,9 +35,10 @@ import java.util.IdentityHashMap
  * - A number with a fraction rounds half to even into `INTEGER` or `BIGINT`, and a `DOUBLE PRECISION` truncates, as
  *   PartiQL's `CAST` does (IA002). Into `DECIMAL(p, s)` it rounds half up once, to scale `s`.
  * - A string must be an SQL `<signed numeric literal>` after trimming spaces, such as `' -1.5e3 '`; anything else is
- *   `22018`. SQL:2023 also writes integers in hex, octal and binary (`0x10`, `0o17`, `0b101`, feature T661) and with
- *   underscores (`1_000`, T662), which PartiQL doesn't claim, so those raise `FEATURE_NOT_SUPPORTED`. A numeric string
- *   longer than [JsonTextParser.MAX_NUMBER_LENGTH] raises `JSON_LIMIT_EXCEEDED`, in both modes.
+ *   `22018`, a path error that lax mode can absorb. SQL:2023 also writes integers in hex, octal and binary (`0x10`,
+ *   `0o17`, `0b101`, feature T661) and with underscores (`1_000`, T662). PartiQL doesn't claim either feature, so in
+ *   its dialect those strings aren't numeric literals, and they are `22018` too. A numeric literal longer than
+ *   [JsonTextParser.MAX_NUMBER_LENGTH] raises `JSON_LIMIT_EXCEEDED`, in both modes; any other long string is `22018`.
  * - A datetime string must be an SQL `<unquoted date string>`, `<unquoted time string>` or
  *   `<unquoted timestamp string>`, or the literal with its key word, such as `DATE '2024-01-01'`; anything else is
  *   `22007`. A timestamp has a space, not `T`, between the date and the time. Fractional seconds beyond the precision
@@ -44,6 +46,10 @@ import java.util.IdentityHashMap
  * - A string with no time zone can't become `TIME WITH TIME ZONE` or `TIMESTAMP WITH TIME ZONE`: SQL gives it the
  *   session's time zone, which the evaluator doesn't have yet, so `FEATURE_NOT_SUPPORTED`. The session time zone is
  *   https://github.com/partiql/partiql-lang-kotlin/issues/1858.
+ *
+ * Three cases raise `FEATURE_NOT_SUPPORTED`, which isn't a path error, so it depends on the data and stops a lax
+ * filter too: one such string or number in a document fails the whole query until the RFC decides it. They are
+ * `.time_tz()` and `.timestamp_tz()` on a string with no time zone or on a number, and `.boolean()` on `'unknown'`.
  */
 internal class JsonPathMethods(private val check: (Long) -> Unit) {
 
@@ -54,11 +60,9 @@ internal class JsonPathMethods(private val check: (Long) -> Unit) {
      * Applies [method] to each item of [base]. In lax mode, [base] has already been unwrapped, except for `type` and
      * `size` (GR 11g.ii.6.A).
      */
-    fun apply(method: ItemMethod, base: List<Datum>, strict: Boolean): List<Datum> = applyEach(method, base, strict)
-
-    private fun applyEach(method: ItemMethod, base: List<Datum>, strict: Boolean): List<Datum> = when (method) {
-        ItemMethod.Type -> base.map { scalar(Datum.string(typeName(it))) }
-        ItemMethod.Size -> base.map {
+    fun apply(method: ItemMethod, base: List<Datum>, strict: Boolean): List<Datum> = when (method) {
+        ItemMethod.Type -> base.each { scalar(Datum.string(typeName(it))) }
+        ItemMethod.Size -> base.each {
             if (it.jsonKind == JsonKind.ARRAY) {
                 scalar(Datum.integer(it.iterator().asSequence().count()))
             } else if (strict) {
@@ -67,19 +71,25 @@ internal class JsonPathMethods(private val check: (Long) -> Unit) {
                 scalar(Datum.integer(1))
             }
         }
-        ItemMethod.Double -> base.map { scalar(toDouble(numberOrString(it, ".double()"))) }
-        ItemMethod.Ceiling -> base.map { scalar(round(number(it, ".ceiling()"), RoundingMode.CEILING)) }
-        ItemMethod.Floor -> base.map { scalar(round(number(it, ".floor()"), RoundingMode.FLOOR)) }
-        ItemMethod.Abs -> base.map { scalar(abs(number(it, ".abs()"))) }
+        ItemMethod.Double -> base.each { scalar(toDouble(numberOrString(it, ".double()"))) }
+        ItemMethod.Ceiling -> base.each { scalar(round(number(it, ".ceiling()"), RoundingMode.CEILING)) }
+        ItemMethod.Floor -> base.each { scalar(round(number(it, ".floor()"), RoundingMode.FLOOR)) }
+        ItemMethod.Abs -> base.each { scalar(abs(number(it, ".abs()"))) }
         ItemMethod.KeyValue -> ArrayList<Datum>().also { out -> base.forEach { keyValue(it, out) } }
-        ItemMethod.BigInt -> base.map { scalar(toInteger(numberOrString(it, ".bigint()"), PType.bigint())) }
-        ItemMethod.Integer -> base.map { scalar(toInteger(numberOrString(it, ".integer()"), PType.integer())) }
-        ItemMethod.Boolean -> base.map { scalar(toBoolean(it)) }
-        ItemMethod.Date -> base.map { scalar(toDate(string(it, JsonPathSqlState.NON_DATE_ITEM, ".date()"))) }
-        is ItemMethod.Decimal -> base.map { scalar(toDecimal(numberOrString(it, ".decimal()"), method.precision, method.scale)) }
-        ItemMethod.Number -> base.map { scalar(toNumber(numberOrString(it, ".number()"))) }
-        ItemMethod.String -> base.map { scalar(Datum.string(toText(it))) }
-        is ItemMethod.DatetimeWithPrecision -> base.map { scalar(toDatetime(it, method.kind, method.precision)) }
+        ItemMethod.BigInt -> base.each { scalar(toInteger(numberOrString(it, ".bigint()"), PType.bigint())) }
+        ItemMethod.Integer -> base.each { scalar(toInteger(numberOrString(it, ".integer()"), PType.integer())) }
+        ItemMethod.Boolean -> base.each { scalar(toBoolean(it)) }
+        ItemMethod.Date -> base.each { scalar(toDate(string(it, JsonPathSqlState.NON_DATE_ITEM, ".date()"))) }
+        is ItemMethod.Decimal -> base.each { scalar(toDecimal(numberOrString(it, ".decimal()"), method.precision, method.scale)) }
+        ItemMethod.Number -> base.each { scalar(toNumber(numberOrString(it, ".number()"))) }
+        ItemMethod.String -> base.each { scalar(Datum.string(toText(it))) }
+        is ItemMethod.DatetimeWithPrecision -> base.each { scalar(toDatetime(it, method.kind, method.precision)) }
+    }
+
+    /** Maps each item, checking for an interrupt on each one, as the evaluator's steps do. */
+    private inline fun List<Datum>.each(f: (Datum) -> Datum): List<Datum> = map {
+        check(0)
+        f(it)
     }
 
     /**
@@ -162,14 +172,12 @@ private fun string(item: Datum, sqlState: String, method: String): String =
 private fun literal(v: Datum): Datum {
     if (v.type.code() !in STRING_TYPES) return v
     val text = v.string.trim(' ')
-    // Before the regexes, which recurse per repeated group: a JSON string can be millions of characters.
-    JsonTextParser.checkNumberLength(text, "number length")
+    // The pattern has no repeated group, so java.util.regex doesn't recurse on a long string; a JSON string can be
+    // millions of characters. Only a numeric literal past the length limit is a limit error.
     if (!SIGNED_NUMERIC_LITERAL.matches(text)) {
-        if (T661_T662_LITERAL.matches(text)) {
-            throw PErrors.featureNotSupportedException("a hex, octal, binary or underscored numeric string in an SQL/JSON path (T661, T662)")
-        }
         throw PathFailure(JsonPathSqlState.INVALID_CHARACTER_VALUE_FOR_CAST, "the string is not a numeric literal")
     }
+    JsonTextParser.checkNumberLength(text, "number length")
     return try {
         JsonTextParser.numberOf(text)
     } catch (e: PRuntimeException) {
@@ -178,15 +186,6 @@ private fun literal(v: Datum): Datum {
 }
 
 private val SIGNED_NUMERIC_LITERAL = Regex("[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?")
-
-/** The SQL:2023 numeric literals of features T661 and T662 (Subclause 5.3, `<unsigned integer>`). */
-private val T661_T662_LITERAL = run {
-    val digits = "[0-9](_?[0-9])*"
-    Regex(
-        "[+-]?(0[xX](_?[0-9a-fA-F])+|0[oO](_?[0-7])+|0[bB](_?[01])+" +
-            "|(?=[^_]*_)($digits(\\.($digits)?)?|\\.$digits)([eE][+-]?$digits)?)"
-    )
-}
 
 /** Maps a PartiQL error from a conversion to its SQLSTATE. */
 private fun failure(e: PRuntimeException): Nothing = throw when (e.error.code()) {
@@ -238,8 +237,10 @@ private fun toDecimal(v: Datum, precision: Int?, scale: Int?): Datum {
 
 /**
  * `.number()`: IV186 lets the implementation pick one numeric type. It is `DECIMAL`, with the precision and scale of
- * the value, so it holds any JSON number and any numeric string exactly. `DOUBLE PRECISION` would round long
- * numbers. A `DOUBLE PRECISION` item becomes the shortest decimal that reads back as it, as PartiQL's `CAST` does.
+ * the value, so it holds exactly any number or numeric string written without an exponent. `DOUBLE PRECISION` would
+ * round long numbers. A number or numeric string with an exponent is an approximate literal, whose value SQL reads as
+ * `DOUBLE PRECISION` (Subclause 5.3), so `"1.00000000000000000001e0".number()` is `1.0`; that item becomes the
+ * shortest decimal that reads back as its double, as PartiQL's `CAST` does.
  */
 private fun toNumber(v: Datum): Datum {
     val n = literal(v)
@@ -290,8 +291,13 @@ private fun toText(item: Datum): String {
 /** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
 private fun approximateLiteral(d: Double): String {
     if (d == 0.0) return "0E0"
-    // Double.toString gives the shortest decimal that reads back as d, so its digits are the literal's.
-    val shortest = BigDecimal(java.lang.Double.toString(Math.abs(d))).stripTrailingZeros()
+    // The fewest significant digits that read back as d. Double.toString isn't always the shortest before Java 19:
+    // on Java 11 and 17, 1e23 prints as 9.999999999999999E22. 17 digits always read back.
+    val exact = BigDecimal(Math.abs(d))
+    val shortest = (1..17).asSequence()
+        .map { exact.round(MathContext(it, RoundingMode.HALF_EVEN)) }
+        .first { it.toDouble() == Math.abs(d) }
+        .stripTrailingZeros()
     val digits = shortest.unscaledValue().toString()
     val exponent = digits.length - 1 - shortest.scale()
     val sign = if (d < 0) "-" else ""
