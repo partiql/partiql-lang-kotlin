@@ -121,8 +121,8 @@ class ErrorMessageFormatterTest {
     @Test
     fun `formats an exceeded JSON limit`() {
         listOf(
-            mapOf("LIMIT" to "nesting depth", "MAX" to 255L) to "e: [runtime] JSON text exceeds the nesting depth limit of 255.",
-            mapOf("LIMIT" to "number length") to "e: [runtime] JSON text exceeds the number length limit.",
+            mapOf("LIMIT" to "nesting depth", "MAX" to 255L) to "e: [runtime] JSON exceeds the nesting depth limit of 255.",
+            mapOf("LIMIT" to "number length") to "e: [runtime] JSON exceeds the number length limit.",
         ).forEach { (properties, expected) ->
             val error = PError(PError.JSON_LIMIT_EXCEEDED, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties)
             assertEquals(expected, ErrorMessageFormatter.message(error))

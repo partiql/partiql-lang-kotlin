@@ -8,6 +8,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.partiql.spi.errors.PError
+import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PRuntimeException
 import java.time.Duration
 import kotlin.test.assertEquals
@@ -148,6 +149,12 @@ class JsonPathReaderTest {
         read("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH - 1))
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax $" + ".a".repeat(JsonPathReader.MAX_DEPTH)).code())
         assertEquals(PError.JSON_LIMIT_EXCEEDED, error("lax 1" + " + 1".repeat(100_000)).code())
+    }
+
+    @Test
+    fun `a limit or unsupported feature is a plan-time error`() {
+        val paths = listOf("lax " + "(".repeat(100), "lax " + "1".repeat(1_001), "lax $ ? (@ like_regex \"a\")", "lax 0b1")
+        for (path in paths) assertEquals(PErrorKind.SEMANTIC(), error(path).kind, path)
     }
 
     @Test

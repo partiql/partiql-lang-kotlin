@@ -8,6 +8,7 @@ import org.antlr.v4.runtime.Recognizer
 import org.antlr.v4.runtime.Token
 import org.antlr.v4.runtime.misc.Interval
 import org.partiql.spi.errors.PError
+import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.internal.value.json.JsonTextParser
@@ -85,10 +86,15 @@ import java.math.BigInteger
  *
  * Errors:
  * - A path that isn't a `<JSON path expression>` raises [JsonPathSyntaxException], with the position of the problem.
- * - A path nested deeper than [MAX_NESTING], or with an AST deeper than [MAX_DEPTH], raises a [PRuntimeException] with
- *   [PError.JSON_LIMIT_EXCEEDED].
+ * - A path nested deeper than [MAX_NESTING], with an AST deeper than [MAX_DEPTH], or with a numeric literal longer
+ *   than [JsonTextParser.MAX_NUMBER_LENGTH], raises a [PRuntimeException] with [PError.JSON_LIMIT_EXCEEDED].
  * - `like_regex` and `.datetime(...)` raise a [PRuntimeException] with [PError.FEATURE_NOT_SUPPORTED] (see [read]), and
- *   so does a string literal with a lone surrogate, such as `"\uD800"`, as in JSON text.
+ *   so do a string literal with a lone surrogate, such as `"\uD800"`, as in JSON text, and the later ECMAScript forms
+ *   of [laterEdition].
+ *
+ * A path string is read when the query is planned, so every [PRuntimeException] it raises has
+ * [PErrorKind.SEMANTIC], not [PErrorKind.EXECUTION]. The query operators turn both kinds of error into a compile
+ * error at the path string.
  */
 internal object JsonPathReader {
 
@@ -123,7 +129,14 @@ internal object JsonPathReader {
      *   (Subclause 9.52), which PartiQL doesn't have yet, and both forms will be built with them. The JSON type RFC
      *   keeps them in the language (feature T832).
      */
-    fun read(text: String): JsonPath {
+    fun read(text: String): JsonPath = try {
+        readPath(text)
+    } catch (e: PRuntimeException) {
+        // The shared helpers, such as JsonTextParser.numberOf, build EXECUTION errors; a path is read at plan time.
+        throw PRuntimeException(e.error.copy().also { it.kind = PErrorKind.SEMANTIC() })
+    }
+
+    private fun readPath(text: String): JsonPath {
         val lexer = JsonPathLexer(CharStreams.fromString(text))
         lexer.removeErrorListeners()
         val tokens = CommonTokenStream(lexer)

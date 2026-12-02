@@ -767,9 +767,10 @@ public final class PError extends Enum {
 
     /**
      * <p>
-     * This is a runtime error where JSON text goes over one of the implementation's limits, such as its nesting
-     * depth or the length of one of its strings (SQL:2023 leaves these to the implementation). It is an error in
-     * both modes, because it is a resource limit, not bad data.
+     * This is an error where JSON text, or an SQL/JSON path, goes over one of the implementation's limits, such as
+     * its nesting depth or the length of one of its strings (SQL:2023 leaves these to the implementation). For JSON
+     * text it is a runtime error, and it is an error in both modes, because it is a resource limit, not bad data. A
+     * path string is read when the query is planned, so for a path it is a compile error.
      * </p>
      * <p>
      * Potentially available properties:
@@ -779,7 +780,7 @@ public final class PError extends Enum {
      * </ul>
      * </p>
      * <p>
-     * Example error message: <code>JSON text exceeds the [limit] limit of [max].</code>
+     * Example error message: <code>JSON exceeds the [limit] limit of [max].</code>
      * </p>
      */
     public static final int JSON_LIMIT_EXCEEDED = 31;

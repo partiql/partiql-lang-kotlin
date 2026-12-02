@@ -202,7 +202,7 @@ object ErrorMessageFormatter {
         val limit = error.getOrNull("LIMIT", String::class.java) ?: "size"
         val max = error.getOrNull("MAX", java.lang.Long::class.java)
         val maxStr = prepare(max?.toString(), " of ")
-        return "JSON text exceeds the $limit limit$maxStr."
+        return "JSON exceeds the $limit limit$maxStr."
     }
 
     /**
