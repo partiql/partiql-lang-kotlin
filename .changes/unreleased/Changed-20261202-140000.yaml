@@ -1,0 +1,5 @@
+kind: Changed
+body: Changed `partiql-spi` to bundle the ANTLR 4.10.1 runtime, shaded under `org.partiql.spi.thirdparty.antlr` so it can't conflict with an application's ANTLR, which adds about 290 KB to the jar.
+time: 2026-12-02T14:00:00.000000-08:00
+custom:
+    Author: XuechunHHH
