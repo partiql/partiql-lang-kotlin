@@ -3,12 +3,15 @@ package org.partiql.spi.internal.value.json.path
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.function.builtins.DiadicArithmeticOperator
+import org.partiql.spi.function.builtins.DiadicOperator.Companion.DEC_BIG_INT
+import org.partiql.spi.function.builtins.DiadicOperator.Companion.DEC_INT
 import org.partiql.spi.function.builtins.FnDivide
 import org.partiql.spi.function.builtins.FnMinus
 import org.partiql.spi.function.builtins.FnModulo
 import org.partiql.spi.function.builtins.FnPlus
 import org.partiql.spi.function.builtins.FnTimes
 import org.partiql.spi.function.builtins.internal.PErrors
+import org.partiql.spi.internal.value.json.JsonTextParser
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonItems
@@ -100,14 +103,11 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
         return try {
             JsonPathResult.Sequence(Run(path.strict, input, variables, maxItems).eval(path.expr))
         } catch (f: PathFailure) {
-            JsonPathResult.Failure(f.sqlState, f.message!!, f.cause as? PRuntimeException)
+            JsonPathResult.Failure(f.sqlState, f.reason, f.cause as? PRuntimeException)
         }
     }
 
     internal companion object {
-        /** How many items are visited between two checks for an interrupt. */
-        private const val INTERRUPT_CHECK_INTERVAL = 4_096
-
         /**
          * The most items one run may put into its sequences, counted over all its steps. Without it, a short path can
          * grow its sequence exponentially: each `[0,0]` step doubles it, so `lax $[0,0][0,0]...` over `1` with 24
@@ -129,7 +129,7 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
         private var produced = 0L
 
         private fun tick() {
-            if (++visited % INTERRUPT_CHECK_INTERVAL == 0 && Thread.interrupted()) {
+            if (++visited % JsonTextParser.INTERRUPT_CHECK_INTERVAL == 0 && Thread.interrupted()) {
                 throw PErrors.interruptedException()
             }
         }
@@ -388,16 +388,18 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
 }
 
 /** An exception condition inside the path. It has no stack trace: lax filters may raise many. */
-private class PathFailure(val sqlState: String, reason: String, cause: PRuntimeException? = null) :
+private class PathFailure(val sqlState: String, val reason: String, cause: PRuntimeException? = null) :
     RuntimeException(reason, cause, false, false)
 
 private val MAX_LONG = BigDecimal.valueOf(Long.MAX_VALUE)
 private val MIN_LONG = BigDecimal.valueOf(Long.MIN_VALUE)
 
-private val NUMERIC_TYPES = setOf(
-    PType.TINYINT, PType.SMALLINT, PType.INTEGER, PType.BIGINT, PType.NUMERIC, PType.DECIMAL, PType.REAL, PType.DOUBLE
-)
-private val STRING_TYPES = setOf(PType.STRING, PType.CHAR, PType.VARCHAR, PType.CLOB)
+/**
+ * The numeric and character string types an SQL/JSON scalar can hold ([Datum.jsonScalar]). If `jsonScalar` accepts
+ * more, such as `SMALLINT` or `VARCHAR`, these sets and the conversions below widen with it.
+ */
+private val NUMERIC_TYPES = setOf(PType.INTEGER, PType.BIGINT, PType.DECIMAL, PType.DOUBLE)
+private val STRING_TYPES = setOf(PType.STRING)
 
 /** The SQL value of a numeric SQL/JSON scalar, or null for any other item. */
 private fun scalarNumber(item: Datum): Datum? =
@@ -411,13 +413,11 @@ private fun stringOf(item: Datum): String? =
     if (item.jsonKind == JsonKind.SCALAR && item.jsonScalar.type.code() in STRING_TYPES) item.jsonScalar.string else null
 
 private fun exact(v: Datum): BigDecimal = when (v.type.code()) {
-    PType.TINYINT -> BigDecimal.valueOf(v.byte.toLong())
-    PType.SMALLINT -> BigDecimal.valueOf(v.short.toLong())
     PType.INTEGER -> BigDecimal.valueOf(v.int.toLong())
     PType.BIGINT -> BigDecimal.valueOf(v.long)
-    PType.REAL -> BigDecimal(v.float.toDouble())
-    PType.DOUBLE -> BigDecimal(v.double)
-    else -> v.bigDecimal
+    PType.DOUBLE -> BigDecimal(v.double) // finite: Datum.jsonScalar rejects Infinity and NaN
+    PType.DECIMAL -> v.bigDecimal
+    else -> error("not a number: ${v.type}")
 }
 
 /** What kind of item [item] is, for an error message. */
@@ -438,12 +438,9 @@ private fun outOfRange(e: PRuntimeException): Nothing = throw when (e.error.code
 private fun negate(v: Datum): Datum = when (v.type.code()) {
     PType.INTEGER -> if (v.int == Int.MIN_VALUE) overflow("-(${v.int})", v.type) else Datum.integer(-v.int)
     PType.BIGINT -> if (v.long == Long.MIN_VALUE) overflow("-(${v.long})", v.type) else Datum.bigint(-v.long)
-    PType.TINYINT -> Datum.smallint((-v.byte).toShort())
-    PType.SMALLINT -> Datum.integer(-v.short)
-    PType.REAL -> Datum.real(-v.float)
     PType.DOUBLE -> Datum.doublePrecision(-v.double)
-    PType.NUMERIC -> Datum.numeric(v.bigDecimal.negate(), v.type.precision, v.type.scale)
-    else -> Datum.decimal(v.bigDecimal.negate(), v.type.precision, v.type.scale)
+    PType.DECIMAL -> Datum.decimal(v.bigDecimal.negate(), v.type.precision, v.type.scale)
+    else -> error("not a number: ${v.type}")
 }
 
 private fun overflow(value: String, type: PType): Nothing =
@@ -465,7 +462,8 @@ private fun arithmetic(op: BinaryOp, x: Datum, y: Datum): Datum {
         BinaryOp.MODULO -> FnModulo
     }
     val result = try {
-        fn.getInstance(arrayOf(a.type, b.type))!!.invoke(arrayOf(a, b))
+        val instance = fn.getInstance(arrayOf(a.type, b.type)) ?: error("no $op operator for ${a.type} and ${b.type}")
+        instance.invoke(arrayOf(a, b))
     } catch (e: PRuntimeException) {
         outOfRange(e)
     }
@@ -481,10 +479,11 @@ private const val RANK_DECIMAL = 2
 private const val RANK_DOUBLE = 3
 
 private fun rank(v: Datum): Int = when (v.type.code()) {
-    PType.TINYINT, PType.SMALLINT, PType.INTEGER -> RANK_INTEGER
+    PType.INTEGER -> RANK_INTEGER
     PType.BIGINT -> RANK_BIGINT
-    PType.NUMERIC, PType.DECIMAL -> RANK_DECIMAL
-    else -> RANK_DOUBLE
+    PType.DECIMAL -> RANK_DECIMAL
+    PType.DOUBLE -> RANK_DOUBLE
+    else -> error("not a number: ${v.type}")
 }
 
 /** Converts a number to the type of [rank]: `INTEGER`, `BIGINT`, `DECIMAL` (keeping its own precision) or `DOUBLE`. */
@@ -494,9 +493,9 @@ private fun widen(v: Datum, rank: Int): Datum {
         RANK_INTEGER -> if (code == PType.INTEGER) v else Datum.integer(exact(v).intValueExact())
         RANK_BIGINT -> if (code == PType.BIGINT) v else Datum.bigint(exact(v).longValueExact())
         RANK_DECIMAL -> when (code) {
-            PType.DECIMAL, PType.NUMERIC -> v
-            PType.BIGINT -> Datum.decimal(exact(v), 19, 0)
-            else -> Datum.decimal(exact(v), 10, 0)
+            PType.DECIMAL -> v
+            PType.BIGINT -> Datum.decimal(exact(v), DEC_BIG_INT.precision, DEC_BIG_INT.scale)
+            else -> Datum.decimal(exact(v), DEC_INT.precision, DEC_INT.scale)
         }
         else -> if (code == PType.DOUBLE) v else Datum.doublePrecision(exact(v).toDouble())
     }
