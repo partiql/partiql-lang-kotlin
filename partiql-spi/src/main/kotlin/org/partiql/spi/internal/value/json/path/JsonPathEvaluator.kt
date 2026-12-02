@@ -548,7 +548,9 @@ private fun compareScalars(a: Datum, b: Datum): Int? {
         ta == PType.TIMESTAMP && tb == PType.TIMESTAMP -> a.localDateTime.compareTo(b.localDateTime)
         ta == PType.TIMESTAMPZ && tb == PType.TIMESTAMPZ -> a.offsetDateTime.toInstant().compareTo(b.offsetDateTime.toInstant())
         setOf(ta, tb) == setOf(PType.TIME, PType.TIMEZ) || setOf(ta, tb) == setOf(PType.TIMESTAMP, PType.TIMESTAMPZ) ->
-            // SQL compares them in the session's time zone, which the evaluator doesn't have yet.
+            // SQL compares them in the session's time zone, which the evaluator doesn't have yet. A query compares
+            // them in UTC today; both move to the session time zone with
+            // https://github.com/partiql/partiql-lang-kotlin/issues/1858.
             throw PErrors.featureNotSupportedException("comparing a datetime with and without a time zone in an SQL/JSON path")
         else -> null
     }
