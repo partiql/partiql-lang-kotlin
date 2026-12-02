@@ -377,6 +377,9 @@ class JsonPathReaderTest {
             case("lax $.time_tz(0)", "(lax (method $ time_tz(0)))"),
             case("lax $.timestamp()", "(lax (method $ timestamp()))"),
             case("lax $.timestamp_tz(6)", "(lax (method $ timestamp_tz(6)))"),
+            case("lax $.decimal(38, 38)", "(lax (method $ decimal(38,38)))"),
+            case("lax $.decimal(1, 0)", "(lax (method $ decimal(1,0)))"),
+            case("lax $.time(9)", "(lax (method $ time(9)))"),
             case("lax $ . size ( )", "(lax (method $ size))"),
             case("lax $.a.size().type()", "(lax (method (method (member $ \"a\") size) type))"),
 
@@ -571,6 +574,12 @@ class JsonPathReaderTest {
             bad("lax $.decimal(1,)", 16),
             bad("lax $.decimal(1, 2, 3)", 18),
             bad("lax $.decimal(99999999999)", 14),
+            bad("lax $.decimal(0)", 14), // DECIMAL precision is 1 to 38
+            bad("lax $.decimal(39)", 14),
+            bad("lax $.decimal(5, 6)", 17), // the scale is at most the precision
+            bad("lax $.decimal(5, 0x1)", 17),
+            bad("lax $.time(10)", 11), // fractional seconds are 0 to 9 digits
+            bad("lax $.timestamp_tz(10)", 19),
             bad("lax $.time(\$p)", 11),
             bad("lax $.time(1.)", 11),
             bad("lax $.time(.5)", 11),
