@@ -109,11 +109,25 @@ internal class JsonPathEvaluator(private val path: JsonPath, private val maxItem
 
     internal companion object {
         /**
-         * The most items one run may put into its sequences, counted over all its steps. Without it, a short path can
-         * grow its sequence exponentially: each `[0,0]` step doubles it, so `lax $[0,0][0,0]...` over `1` with 24
-         * steps asks for 2^24 items. A limit is an error in both modes (IL039 to IL041 leave the size to the
-         * implementation), so `ON ERROR` doesn't hide it. The largest JSON text has fewer than 10,000,000 items, so a
-         * path that reads each of them once stays under it.
+         * The most items one run of the path may put into its SQL/JSON sequences, counted over all its steps. Past it,
+         * [evaluate] raises [PError.JSON_LIMIT_EXCEEDED] as a [PRuntimeException], in both modes. It is not a path
+         * error, so the query operator's `ON ERROR` clause can't turn it into a default value.
+         *
+         * SQL:2023 sets no limit on the length of an SQL/JSON sequence (IL039 to IL041 bound only arrays, objects and
+         * strings); this is a resource limit of PartiQL's, like the JSON text parser's, and the JSON type RFC makes such
+         * limits an error in both modes.
+         *
+         * Why a limit: a subscript list multiplies the sequence at every step, so a short path can ask for an
+         * exponential number of items. `lax $[0,0][0,0]...` over `1`, with 24 steps and 125 characters, asked for 2^24
+         * items and ran out of a 1 GB heap before a host's timeout could cancel it, which hurts every query in the JVM.
+         *
+         * Why 10,000,000: an item read from the input costs one reference in a list (the lax array step doesn't build
+         * a wrapper array), so the limit bounds a run's lists to about 40 to 80 MB. The JSON text parser accepts at
+         * most [JsonTextParser.MAX_TEXT_LENGTH] characters, so the largest input has at most about 10,000,000 items,
+         * and a path that reads each of them once stays under it. A path that reads them several times, such as
+         * `$[*].a` over 5,000,000 objects, which counts each object and each member, can reach it.
+         *
+         * Raising the limit trades memory per query for longer paths over large inputs.
          */
         internal const val MAX_ITEMS = 10_000_000L
     }
