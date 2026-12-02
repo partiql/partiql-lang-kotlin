@@ -158,13 +158,23 @@ internal object JsonPathReader {
     private fun laterEdition(feature: String): PRuntimeException =
         PErrors.featureNotSupportedException("$feature in an SQL/JSON path (a later ECMAScript edition than 5.1)")
 
-    /** The numeric literal forms of [laterEdition], each with its description. */
-    private val LATER_NUMBERS = listOf(
-        Regex("0[bBoO][0-9a-fA-F_]+n?") to "a binary or octal numeric literal",
-        Regex("(0[xX][0-9a-fA-F]+|0|[1-9][0-9]*)n") to "a BigInt literal",
-        Regex("(?=.*_)(0[xX][0-9a-fA-F_]+|[0-9_]+(\\.[0-9_]*)?([eE][+-]?[0-9_]+)?|\\.[0-9_]+([eE][+-]?[0-9_]+)?)n?") to
-            "a numeric separator",
-    )
+    /**
+     * The numeric literal forms of [laterEdition], each with its description. Each follows its edition's grammar, so
+     * a form that no edition accepts, such as `0b12`, `1_` or `1__0`, stays a syntax error. A separator `_` stands
+     * only between two digits.
+     */
+    private val LATER_NUMBERS = run {
+        val digits = "[0-9](_?[0-9])*"
+        val integer = "(0|[1-9](_?[0-9])*)"
+        val hex = "0[xX][0-9a-fA-F](_?[0-9a-fA-F])*"
+        val exponent = "([eE][+-]?$digits)?"
+        listOf(
+            Regex("(0[bB][01](_?[01])*|0[oO][0-7](_?[0-7])*)n?") to "a binary or octal numeric literal",
+            Regex("(0[xX][0-9a-fA-F]+|0|[1-9][0-9]*)n") to "a BigInt literal",
+            Regex("(?=.*_)(($hex|$integer)n?|$integer\\.($digits)?$exponent|\\.$digits$exponent|$integer$exponent)") to
+                "a numeric separator",
+        )
+    }
 
     /**
      * Rejects the tokens that the lexer makes only to report them, and nesting beyond [MAX_NESTING], before the
