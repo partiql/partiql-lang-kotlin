@@ -200,6 +200,7 @@ internal object Builtins {
 
         FnJsonParse.JSON,
         FnJsonParse.JSON_UNIQUE_KEYS,
+        FnJsonPathCheck,
 
         FnLower,
 

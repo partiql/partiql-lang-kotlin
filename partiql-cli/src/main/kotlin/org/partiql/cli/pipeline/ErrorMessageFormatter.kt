@@ -48,6 +48,7 @@ object ErrorMessageFormatter {
             ErrorCodeString.INVALID_JSON_TEXT -> invalidJsonText(error)
             ErrorCodeString.JSON_LIMIT_EXCEEDED -> jsonLimitExceeded(error)
             ErrorCodeString.JSON_DUPLICATE_KEY -> jsonDuplicateKey(error)
+            ErrorCodeString.INVALID_JSON_PATH -> invalidJsonPath(error)
             ErrorCodeString.ALL -> "INTERNAL ERROR: This should never have occurred."
             null -> "Unrecognized error code received: ${error.code()}"
         }
@@ -202,7 +203,24 @@ object ErrorMessageFormatter {
         val limit = error.getOrNull("LIMIT", String::class.java) ?: "size"
         val max = error.getOrNull("MAX", java.lang.Long::class.java)
         val maxStr = prepare(max?.toString(), " of ")
+        // The name of a limit of an SQL/JSON path starts with "path", such as "path nesting".
+        if (limit.startsWith(PATH_LIMIT_PREFIX)) {
+            return "The SQL/JSON path exceeds the ${limit.removePrefix(PATH_LIMIT_PREFIX)} limit$maxStr."
+        }
         return "JSON text exceeds the $limit limit$maxStr."
+    }
+
+    private const val PATH_LIMIT_PREFIX = "path "
+
+    /**
+     * @see PError.INVALID_JSON_PATH
+     */
+    private fun invalidJsonPath(error: PError): String {
+        val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
+        val reason = error.getOrNull("REASON", String::class.java)
+        val offsetStr = prepare(offset?.toString(), " at offset ")
+        val reasonStr = prepare(reason, ": ")
+        return "Invalid SQL/JSON path$offsetStr$reasonStr."
     }
 
     /**

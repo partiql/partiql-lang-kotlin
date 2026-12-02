@@ -258,6 +258,8 @@ public final class PError extends Enum {
                 return "JSON_LIMIT_EXCEEDED";
             case JSON_DUPLICATE_KEY:
                 return "JSON_DUPLICATE_KEY";
+            case INVALID_JSON_PATH:
+                return "INVALID_JSON_PATH";
             default:
                 throw new UnsupportedCodeException(code);
         }
@@ -767,14 +769,17 @@ public final class PError extends Enum {
 
     /**
      * <p>
-     * This is a runtime error where JSON text goes over one of the implementation's limits, such as its nesting
-     * depth or the length of one of its strings (SQL:2023 leaves these to the implementation). It is an error in
-     * both modes, because it is a resource limit, not bad data.
+     * This is an error where JSON text, or an SQL/JSON path, goes over one of the implementation's limits, such as
+     * a nesting depth or the length of a string (SQL:2023 leaves these to the implementation). It is an error in
+     * both modes, because it is a resource limit, not bad data. For JSON text it is raised at runtime. For a path,
+     * a limit on the path string itself is raised when the query is compiled, and a limit on the items a path
+     * produces when it runs.
      * </p>
      * <p>
      * Potentially available properties:
      * <ul>
-     * <li><b>LIMIT</b> ({@link String}): Which limit was exceeded, such as "nesting depth".</li>
+     * <li><b>LIMIT</b> ({@link String}): Which limit was exceeded, such as "nesting depth". The name of a limit of
+     * an SQL/JSON path starts with "path", such as "path nesting".</li>
      * <li><b>MAX</b> ({@link Long}): The limit's value.</li>
      * </ul>
      * </p>
@@ -801,4 +806,24 @@ public final class PError extends Enum {
      * </p>
      */
     public static final int JSON_DUPLICATE_KEY = 32;
+
+    /**
+     * <p>
+     * This is a compile-time error where the path string of {@code JSON_VALUE}, {@code JSON_QUERY} or
+     * {@code JSON_EXISTS} is not a valid SQL/JSON path (SQL:2023 Subclause 9.46, Syntax Rule 3), or names a variable
+     * that the {@code PASSING} clause doesn't bind (Syntax Rule 4). It is an error in both modes.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>REASON</b> ({@link String}): What is wrong with the path.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character (code point) offset in the path string where the problem was
+     * found, starting at 0.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>Invalid SQL/JSON path at offset [offset]: [reason].</code>
+     * </p>
+     */
+    public static final int INVALID_JSON_PATH = 33;
 }

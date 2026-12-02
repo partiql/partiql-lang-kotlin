@@ -17,6 +17,15 @@ internal object PErrors {
     }
 
     /**
+     * @see PError.INVALID_JSON_PATH
+     */
+    fun invalidJsonPathException(reason: String, offset: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>("REASON" to reason)
+        if (offset != null && offset >= 0) properties["OFFSET"] = offset
+        return PRuntimeException(PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, properties))
+    }
+
+    /**
      * @see PError.JSON_LIMIT_EXCEEDED
      */
     fun jsonLimitExceededException(limit: String, max: Long?): PRuntimeException {
