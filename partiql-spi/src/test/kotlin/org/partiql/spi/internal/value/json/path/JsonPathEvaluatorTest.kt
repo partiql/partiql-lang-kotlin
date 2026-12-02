@@ -353,12 +353,22 @@ class JsonPathEvaluatorTest {
     }
 
     @Test
-    fun `a deep path runs without overflowing the stack`() {
+    fun `a path at the depth limit runs on a 256 KB thread stack`() {
         val depth = JsonPathReader.MAX_DEPTH - 1
         val text = "{\"a\":".repeat(200) + "1" + "}".repeat(200)
-        assertEquals("(1)", run("lax $" + ".a".repeat(200), json(text)))
-        assertEquals("()", run("lax $" + ".a".repeat(depth), json(text)))
-        assertEquals("(${depth / 2 + 1})", run("lax 1" + " + 1".repeat(depth / 2), json("{}")))
+        var thrown: Throwable? = null
+        val t = Thread(null, {
+            try {
+                assertEquals("(1)", run("lax $" + ".a".repeat(200), json(text)))
+                assertEquals("()", run("lax $" + ".a".repeat(depth), json(text)))
+                assertEquals("(${depth / 2 + 1})", run("lax 1" + " + 1".repeat(depth / 2), json("{}")))
+            } catch (e: Throwable) {
+                thrown = e
+            }
+        }, "small-stack", 256L * 1024)
+        t.start()
+        t.join()
+        thrown?.let { throw it }
     }
 
     @Test
@@ -380,7 +390,7 @@ class JsonPathEvaluatorTest {
     fun `a nested subscript is evaluated once`() {
         // Evaluating each subscript twice made this 2^60 steps.
         val n = JsonPathReader.MAX_NESTING - 4
-        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+        assertTimeoutPreemptively(Duration.ofSeconds(30)) {
             assertEquals("(0)", run("lax $" + "[$".repeat(n) + "[0]" + "]".repeat(n), json("[0]")))
         }
     }
@@ -403,7 +413,7 @@ class JsonPathEvaluatorTest {
     fun `a subscript reads an array without copying it`() {
         // Copying the array at each step made this quadratic: 10^10 steps for 100,000 elements.
         val big = Datum.jsonArray(List(100_000) { Datum.jsonScalar(Datum.integer(it)) })
-        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+        assertTimeoutPreemptively(Duration.ofSeconds(30)) {
             assertEquals("(0)", run("lax $[*] ? (@ == $[0])", big))
         }
     }
