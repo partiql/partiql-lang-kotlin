@@ -17,6 +17,7 @@ import org.partiql.spi.types.PType
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Tests for [JsonPathReader]: each production of SQL:2023 Subclause 9.46 and the lexical rules of Subclause 9.45,
@@ -133,7 +134,7 @@ class JsonPathReaderTest {
         // endsOperand treats ABS..WITH as the key words, so a key word added outside the block would fail here.
         for (word in KEY_WORDS) {
             val type = JsonPathLexer(CharStreams.fromString(word)).nextToken().type
-            assert(type in JsonPathReader.KEY_WORDS) { "$word has token type $type, outside ABS..WITH" }
+            assertTrue(type in JsonPathReader.KEY_WORDS, "$word has token type $type, outside ABS..WITH")
         }
         assertEquals(KEY_WORDS.size, JsonPathReader.KEY_WORDS.count())
     }
@@ -183,7 +184,7 @@ class JsonPathReaderTest {
     @Test
     fun `an error message quotes only an escaped preview of the path`() {
         val message = syntaxError("lax $ " + "\"" + "x".repeat(400_000) + "\"").message!!
-        assert(message.length < 200) { message.take(200) }
+        assertTrue(message.length < 200, message.take(200))
         assertEquals("Unexpected character '\\u0001' at character 5 of the SQL/JSON path", syntaxError("lax \u0001").message)
         assertEquals("Unexpected '\\'a\\'' at character 7 of the SQL/JSON path", syntaxError("lax $ 'a'").message)
     }
