@@ -1,5 +1,0 @@
-kind: Fixed
-body: Fixed `Datum.varchar` and `Datum.character`, and so `CAST` to `VARCHAR(n)` and `CHAR(n)`, to count characters as code points, so they no longer split an emoji and pad `CHAR(n)` to `n` characters ([#2049](https://github.com/partiql/partiql-lang-kotlin/issues/2049)).
-time: 2026-12-02T21:00:00.000000-08:00
-custom:
-    Author: XuechunHHH
