@@ -1,0 +1,5 @@
+kind: Added
+body: '**EXPERIMENTAL**: Added iteration over an SQL/JSON array in `FROM`, one row per element of type `JSON`, with `AT` counting from 0.'
+time: 2026-12-03T09:00:00.000000-08:00
+custom:
+    Author: XuechunHHH

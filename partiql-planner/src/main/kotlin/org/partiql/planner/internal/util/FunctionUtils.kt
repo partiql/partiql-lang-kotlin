@@ -27,6 +27,9 @@ internal object FunctionUtils {
     val OP_JSON: String = hide("json")
     val OP_JSON_UNIQUE_KEYS: String = hide("json_unique_keys")
 
+    /** Wraps the root of a `[*]` or `.*` step whose type is only known at runtime, to reject a value of type JSON. */
+    val OP_PATH_WILDCARD_CHECK: String = hide("path_wildcard_check")
+
     /** The hidden functions that `JSON(...)` lowers to. */
     val JSON_PARSE_FUNCTIONS: Set<String> = setOf(OP_JSON, OP_JSON_UNIQUE_KEYS)
 

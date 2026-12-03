@@ -245,8 +245,10 @@ rel::{
   },
   op: [
 
+    // is_path_wildcard: built by the rewrite of a `[*]` (scan) or `.*` (unpivot) path step, not written in FROM.
     scan::{
       rex: rex,
+      is_path_wildcard: bool,
     },
 
     scan_indexed::{
@@ -255,6 +257,7 @@ rel::{
 
     unpivot::{
       rex:  rex,
+      is_path_wildcard: bool,
     },
 
     distinct::{

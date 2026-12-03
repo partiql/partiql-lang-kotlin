@@ -1,0 +1,5 @@
+kind: Changed
+body: '**EXPERIMENTAL**: Changed a path step or `UNPIVOT` on a value of type `JSON`, and `SELECT x.*` on a value typed `JSON`, to raise `FEATURE_NOT_SUPPORTED` in both modes; the plan of a `[*]` or `.*` whose root type is only known at runtime now calls a hidden `path_wildcard_check`.'
+time: 2026-12-03T11:00:00.000000-08:00
+custom:
+    Author: XuechunHHH

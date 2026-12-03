@@ -206,6 +206,7 @@ internal object Builtins {
         FnJsonQueryOperators.JSON_QUERY_RETURNING,
         FnJsonQueryOperators.JSON_EXISTS,
         FnJsonQueryOperators.JSON_VALUE_DEFAULT,
+        FnPathWildcardCheck,
 
         FnLower,
 

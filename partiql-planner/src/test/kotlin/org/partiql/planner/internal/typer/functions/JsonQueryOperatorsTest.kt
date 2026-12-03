@@ -112,6 +112,10 @@ class JsonQueryOperatorsTest {
     )
     fun aPathThatIsNotALiteralIsReportedAsSuch(query: String) = assertError(query, PError.INVALID_JSON_PATH)
 
+    @ParameterizedTest
+    @ValueSource(strings = ["\"json_value\"('{\"a\": 1}', 'lax \$.a')", "\"JSON_VALUE\"('{\"a\": 1}', 'lax \$.a')"])
+    fun aQuotedOperatorNameIsAnOrdinaryCall(query: String) = assertError(query, PError.FUNCTION_NOT_FOUND)
+
     @Test
     fun aQuotedPassingNameIsMatchedAsWritten() = assertType("JSON_VALUE('{}', 'lax \$FOO' PASSING 1 AS \"FOO\")", PType.STRING)
 

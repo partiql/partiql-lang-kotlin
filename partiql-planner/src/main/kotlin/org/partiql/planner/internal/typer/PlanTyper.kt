@@ -125,6 +125,23 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
     internal companion object {
 
         /**
+         * A path step (`.key`, `['key']`, `[n]`, `[*]`, `.*`) on a value of type JSON is SQL:2023's simplified accessor
+         * (§6.36, the JSON type RFC's "Reading JSON with path steps"), which isn't implemented yet. A root typed JSON is a
+         * compile error, not a result the RFC doesn't give; the JSON query operators read members until then. The RFC
+         * leaves `[*]` and `.*` open even after the accessor's first steps (T860). A root whose type is only known at
+         * runtime is checked by the eval path-step operators, and for `[*]` and `.*` by the hidden
+         * `path_wildcard_check` (see `guardPathWildcard`). The same name is in eval's `JsonValues` and in spi's
+         * `FnPathWildcardCheck`; a test checks that all three match.
+         */
+        internal const val JSON_PATH_STEP = "a path step on a value of type JSON (the simplified accessor)"
+
+        /** `UNPIVOT` of a value of type JSON: the JSON type RFC doesn't specify it. */
+        internal const val JSON_UNPIVOT = "UNPIVOT of a value of type JSON"
+
+        /** `SELECT x.*` where `x` is typed JSON: the JSON type RFC leaves `.*` on JSON open. */
+        internal const val JSON_SELECT_STAR = "x.* in a SELECT list on a value of type JSON"
+
+        /**
          * The aggregates that may be used as window functions; the parser only produces these.
          */
         private val WINDOW_AGGREGATES = setOf("count", "sum", "avg", "min", "max")
@@ -274,7 +291,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          * instead of that a function the user didn't mean to call is missing.
          */
         fun notFound(id: Identifier, argTypes: List<PType>): PError {
-            if (!id.hasQualifier()) {
+            // A quoted name never parses as the operator, so only a regular identifier gets the hint.
+            if (!id.hasQualifier() && id.getIdentifier().isRegular()) {
                 val operator = JSON_OPERATOR_NAMES.firstOrNull { id.getIdentifier().matches(it) }
                 if (operator != null) {
                     return PErrors.invalidJsonPath("the path of ${operator.uppercase()} must be a character string literal")
@@ -378,16 +396,44 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         }
 
         /**
+         * The scan and unpivot that a `[*]` or `.*` step is rewritten into are plain ones in the public plan, so when the
+         * root's type is only known at runtime, the root is wrapped in the hidden `path_wildcard_check`, which raises
+         * FEATURE_NOT_SUPPORTED for a value of type JSON (see [JSON_PATH_STEP]) and returns any other value unchanged.
+         * A root typed JSON is rejected at compile time instead, and any other root type is left as it is.
+         *
+         * So the public plan of such a query has one more call than before, even when no value is JSON at runtime; a
+         * plan consumer sees `path_wildcard_check(x)` as the scan's or unpivot's input. A public marker on the scan and
+         * the unpivot would let the evaluator do this check instead, but it would add public plan API.
+         */
+        private fun guardPathWildcard(rex: Rex, isPathWildcard: Boolean): Rex {
+            if (!isPathWildcard || rex.type.code() != PType.DYNAMIC) return rex
+            val id = Identifier.regular(FunctionUtils.OP_PATH_WILDCARD_CHECK)
+            val call = when (val resolution = env.resolveFn(id, listOf(rex))) {
+                is ScalarRoutineResolution.Success -> resolution.rex
+                else -> error("The built-in ${FunctionUtils.OP_PATH_WILDCARD_CHECK} did not resolve: $resolution")
+            }
+            return call.type(emptyList(), outer, Strategy.GLOBAL)
+        }
+
+        /**
          * The output schema of a `rel.op.scan` is the single value binding.
          */
         override fun visitRelOpScan(node: Rel.Op.Scan, ctx: Rel.Type?): Rel {
             // descend, with GLOBAL resolution strategy
             val rex = node.rex.type(emptyList(), outer, Strategy.GLOBAL)
             // compute rel type
-            val valueT = getElementTypeForFromSource(rex.type)
+            // `[*]` on a value of type JSON is the simplified accessor's wildcard step, not an iteration.
+            // The scan keeps an error rex, as a path step does, so a listener that doesn't throw still gets this error
+            // at runtime in strict mode.
+            if (node.isPathWildcard && rex.type.code() == PType.JSON) {
+                val err = errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
+                return rel(ctx!!.copyWithSchema(listOf(err.type)), relOpScan(err, node.isPathWildcard))
+            }
+            val input = guardPathWildcard(rex, node.isPathWildcard)
+            val valueT = getElementTypeForFromSource(input.type)
             val type = ctx!!.copyWithSchema(listOf(valueT))
             // rewrite
-            val op = relOpScan(rex)
+            val op = relOpScan(input, node.isPathWildcard)
             return rel(type, op)
         }
 
@@ -640,7 +686,15 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          */
         override fun visitRelOpUnpivot(node: Rel.Op.Unpivot, ctx: Rel.Type?): Rel {
             val rex = node.rex.type(emptyList(), outer, Strategy.GLOBAL)
-            val op = relOpUnpivot(rex)
+            if (rex.type.code() == PType.JSON) {
+                // `.*` on a value of type JSON is the simplified accessor's wildcard step; an explicit `UNPIVOT` of
+                // one isn't specified by the JSON type RFC. Both are compile errors, not a result the RFC doesn't give.
+                // The unpivot keeps an error rex, as a path step does, so a listener that doesn't throw still gets this
+                // error at runtime in strict mode.
+                val err = errorRexAndReport(_listener, PErrors.featureNotSupported(if (node.isPathWildcard) JSON_PATH_STEP else JSON_UNPIVOT))
+                return rel(ctx!!.copyWithSchema(listOf(PType.dynamic(), PType.dynamic()).toCType()), relOpUnpivot(err, node.isPathWildcard))
+            }
+            val op = relOpUnpivot(guardPathWildcard(rex, node.isPathWildcard), node.isPathWildcard)
             val kType = PType.dynamic()
 
             // Check Root (Dynamic)
@@ -893,7 +947,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                 }
                 is Rel.Op.Scan -> {
                     val newRexScan = coerceRex(op.rex, targetTypes.getOrNull(0))
-                    val scanOp = relOpScan(newRexScan)
+                    val scanOp = relOpScan(newRexScan, op.isPathWildcard)
                     val schema = listOf(
                         Rel.Binding(rel.type.schema.getOrNull(0)?.name ?: "_$0", newRexScan.type)
                     )
@@ -1328,6 +1382,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             val root = visitRex(node.root, node.root.type)
             val key = visitRex(node.key, node.key.type)
 
+            if (root.type.code() == PType.JSON) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
+
             // If the root is DYNAMIC, we can't know at compile time whether it's a MAP or ARRAY; defer to runtime.
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
                 return Rex(CompilerType(PType.dynamic()), Rex.Op.Path.Index(root, key))
@@ -1371,6 +1427,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         override fun visitRexOpPathKey(node: Rex.Op.Path.Key, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
             val key = visitRex(node.key, node.key.type)
+
+            if (root.type.code() == PType.JSON) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
 
             // If the root is DYNAMIC, we can't know at compile time whether it's a MAP or STRUCT; defer to runtime.
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -1424,6 +1482,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
 
         override fun visitRexOpPathSymbol(node: Rex.Op.Path.Symbol, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
+
+            if (root.type.code() == PType.JSON) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
 
             // Check if Root is DYNAMIC
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -1868,6 +1928,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
 
         override fun visitRexOpTupleUnion(node: Rex.Op.TupleUnion, ctx: CompilerType?): Rex {
             val args = node.args.map { visitRex(it, ctx) }
+            if (args.any { isSelectStarOfJson(it) }) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_SELECT_STAR))
             val result = Rex.Op.TupleUnion(args)
 
             // Replace Generated Tuple Union if Schema Present
@@ -1921,6 +1982,23 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             }
             // Create struct
             return Rex(type.toCType(), Rex.Op.Struct(fields))
+        }
+
+        /**
+         * True for the argument a `SELECT x.*` item is normalized into, `CASE WHEN x IS STRUCT THEN x ELSE {'_1': x} END`
+         * (see `NormalizeSelect`), when `x` is typed JSON. The JSON type RFC leaves `.*` on a value of type JSON open,
+         * so it is FEATURE_NOT_SUPPORTED rather than PartiQL's `{'_1': x}` for a value that isn't a tuple. A value of
+         * type JSON whose type is only known at runtime still gets `{'_1': x}`
+         * (https://github.com/partiql/partiql-lang-kotlin/issues/2053).
+         */
+        private fun isSelectStarOfJson(node: Rex): Boolean {
+            val case = node.op as? Rex.Op.Case ?: return false
+            val condition = case.branches.singleOrNull()?.condition?.op as? Rex.Op.Call.Static ?: return false
+            if (!condition.fn.signature.name.equals(FunctionUtils.OP_IS_STRUCT, ignoreCase = true)) return false
+            // IS STRUCT takes DYNAMIC, so its argument is an implicit cast of `x`.
+            val arg = condition.args.singleOrNull() ?: return false
+            val operand = (arg.op as? Rex.Op.Cast.Resolved)?.arg ?: arg
+            return operand.type.code() == PType.JSON
         }
 
         private fun replaceGeneratedTupleUnionArg(node: Rex): Rex? {
@@ -2086,6 +2164,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
     private fun getElementTypeForFromSource(fromSourceType: CompilerType): CompilerType = when (fromSourceType.code()) {
         PType.DYNAMIC -> CompilerType(PType.dynamic())
         PType.BAG, PType.ARRAY -> fromSourceType.typeParameter
+        // Each element of an SQL/JSON array is a value of type JSON, and a JSON value that isn't an array is its own
+        // single row, so both are JSON (JSON type RFC, "FROM: iterating an SQL/JSON array").
+        PType.JSON -> fromSourceType
         // TODO: Should we emit a warning?
         else -> fromSourceType
     }
