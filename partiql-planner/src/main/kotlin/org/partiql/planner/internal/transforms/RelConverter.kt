@@ -946,9 +946,21 @@ internal object RelConverter {
             val converted = orderByDependencies(dependencies).map { i ->
                 val element = elements[i]
                 val name = element.queryName.text
-                val columns = element.columnList?.map { it.text }
-                if (columns == null) {
-                    env.listener.report(PErrors.invalidRecursiveQuery(name, "a column list is required for each element of a WITH RECURSIVE clause"))
+                val columnList = element.columnList
+                // Syntax Rule 3.d.ii.1; a regular (unquoted) column name is case-insensitive.
+                val duplicate = columnList != null && columnList.indices.any { j ->
+                    columnList.subList(0, j).any { RecursiveWith.equivalent(it, columnList[j]) }
+                }
+                val columns = when {
+                    columnList == null -> {
+                        env.listener.report(PErrors.invalidRecursiveQuery(name, "a column list is required for each element of a WITH RECURSIVE clause"))
+                        null
+                    }
+                    duplicate -> {
+                        env.listener.report(PErrors.invalidRecursiveQuery(name, "the column list must not contain duplicate names"))
+                        null
+                    }
+                    else -> columnList.map { it.text }
                 }
                 val representation = when {
                     i in nestedRecursive -> rex(ANY, rexOpErr(nestedRecursive.getValue(i)))

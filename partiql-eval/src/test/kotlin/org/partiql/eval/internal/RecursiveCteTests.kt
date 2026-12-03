@@ -119,6 +119,43 @@ class RecursiveCteTests {
         @JvmStatic
         fun successTestCases() = listOf(
             SuccessTestCase(
+                name = "Recursive rows of a narrower type are cast to the type of the seed",
+                input = """
+                    WITH RECURSIVE cnt(n) AS (
+                        SELECT CAST(1 AS BIGINT) FROM << 0 >> AS z
+                        UNION ALL
+                        SELECT CAST(c.n AS INT) + 1 FROM cnt AS c WHERE c.n < 3
+                    )
+                    SELECT VALUE c.n FROM cnt AS c;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                expected = Datum.bagVararg(
+                    Datum.bigint(1),
+                    Datum.bigint(2),
+                    Datum.bigint(3),
+                )
+            ),
+            SuccessTestCase(
+                name = "Recursive rows of a dynamic type are cast to the type of the seed",
+                input = """
+                    WITH RECURSIVE reports(id) AS (
+                        SELECT CAST(1 AS SMALLINT) FROM << 0 >> AS z
+                        UNION ALL
+                        SELECT e.id FROM employees AS e INNER JOIN reports AS r ON e.manager = r.id
+                    )
+                    SELECT VALUE r.id FROM reports AS r;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                globals = listOf(employees),
+                expected = Datum.bagVararg(
+                    Datum.smallint(1),
+                    Datum.smallint(2),
+                    Datum.smallint(3),
+                    Datum.smallint(4),
+                    Datum.smallint(5),
+                )
+            ),
+            SuccessTestCase(
                 name = "Counting with UNION ALL",
                 input = """
                     WITH RECURSIVE cnt(n) AS (

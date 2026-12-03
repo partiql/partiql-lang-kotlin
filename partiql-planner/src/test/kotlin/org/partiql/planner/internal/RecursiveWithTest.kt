@@ -23,8 +23,11 @@ import org.partiql.parser.PartiQLParser
 import org.partiql.plan.Action
 import org.partiql.plan.Operator
 import org.partiql.plan.Plan
+import org.partiql.plan.rel.RelProject
 import org.partiql.plan.rel.RelRecursiveUnion
 import org.partiql.plan.rel.RelWith
+import org.partiql.plan.rex.RexCast
+import org.partiql.plan.rex.RexStruct
 import org.partiql.plan.rex.RexWorkingTable
 import org.partiql.planner.PartiQLPlanner
 import org.partiql.planner.util.PErrorCollector
@@ -134,16 +137,47 @@ class RecursiveWithTest {
     }
 
     @Test
-    fun `the working table type is widened to cover the recursive operand`() {
-        val query = "WITH RECURSIVE t(n) AS ($SEED UNION ALL SELECT CAST(t.n + 1 AS BIGINT) FROM t WHERE t.n < 3) SELECT VALUE t.n FROM t"
-        assertEquals(PType.BIGINT, workingTableColumn(query).code())
+    fun `every column has the type of the seed`() {
+        val query = "WITH RECURSIVE t(n) AS (SELECT CAST(1 AS BIGINT) FROM << 0 >> AS z UNION ALL SELECT t.n + 1 FROM t WHERE t.n < 3) SELECT VALUE t.n FROM t"
+        assertEquals(listOf(PType.BIGINT), workingTableColumns(query))
     }
 
     @Test
-    fun `the working table type falls back to dynamic if widening does not converge`() {
-        // The precision of the DECIMAL grows with each typing pass.
-        val query = "WITH RECURSIVE t(n) AS ($SEED UNION ALL SELECT t.n + 0.5 FROM t WHERE t.n < 2) SELECT VALUE t.n FROM t"
-        assertEquals(PType.DYNAMIC, workingTableColumn(query).code())
+    fun `recursive rows of a narrower type are cast to the type of the seed`() {
+        // SQL:2023 Part 2, Subclause 7.17, General Rule 3.b.
+        val query = """
+            WITH RECURSIVE t(n, tag) AS (
+                SELECT CAST(1 AS BIGINT), CAST('a' AS VARCHAR(2)) FROM << 0 >> AS z
+                UNION ALL
+                SELECT CAST(t.n AS INT) + 1, CAST('b' AS VARCHAR(1)) FROM t WHERE t.n < 3
+            )
+            SELECT VALUE t.n FROM t
+        """.trimIndent()
+        val (plan, errors) = plan(query)
+        assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
+        val row = plan.collect<RexWorkingTable>().first().type.pType.typeParameter
+        assertEquals(listOf(PType.BIGINT, PType.VARCHAR), row.fields.map { it.type.code() })
+        assertEquals(2, row.fields.last().type.length)
+        val union = plan.collect<RelRecursiveUnion>().first()
+        val casts = union.recursive.collect<RexCast>().map { it.target }
+        assertTrue(casts.any { it.code() == PType.BIGINT }, "Received casts: $casts")
+        assertTrue(casts.any { it.code() == PType.VARCHAR && it.length == 2 }, "Received casts: $casts")
+    }
+
+    @Test
+    fun `a recursive reference outside of a FROM clause is not resolved`() {
+        // A WITH list element name is only recognized as a (recursive) reference as a FROM source.
+        val query = "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT 2 FROM << 0 >> AS z WHERE EXISTS(x)) SELECT * FROM x"
+        val (_, errors) = plan(query)
+        assertTrue(errors.problems.any { it.code() == PError.VAR_REF_NOT_FOUND }, "Received: ${errors.problems}")
+        assertTrue(errors.problems.none { it.code() == PError.INTERNAL_ERROR || it.code() == PError.INVALID_RECURSIVE_QUERY }, "Received: ${errors.problems}")
+    }
+
+    @Test
+    fun `a column list may contain delimited names that differ in case`() {
+        val query = """WITH RECURSIVE x("a", "A") AS (SELECT 1, 2 FROM << 0 >> AS z UNION ALL SELECT x."a", x."A" FROM x WHERE false) SELECT * FROM x"""
+        val (_, errors) = plan(query)
+        assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
     }
 
     @Test
@@ -165,16 +199,14 @@ class RecursiveWithTest {
     }
 
     /**
-     * Returns the type of the single column of the working table of the single recursive element of [query].
+     * Returns the type codes of the columns of the working table of the single recursive element of [query].
      */
-    private fun workingTableColumn(query: String): PType {
+    private fun workingTableColumns(query: String): List<Int> {
         val (plan, errors) = plan(query)
         assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
         val row = plan.collect<RexWorkingTable>().first().type.pType.typeParameter
-        return when (row.code()) {
-            PType.ROW -> row.fields.single().type
-            else -> row
-        }
+        assertEquals(PType.ROW, row.code())
+        return row.fields.map { it.type.code() }
     }
 
     private fun plan(query: String, planner: PartiQLPlanner = PartiQLPlanner.standard()): Pair<Plan, PErrorCollector> {
@@ -188,11 +220,13 @@ class RecursiveWithTest {
 
     private inline fun <reified T : Operator> Operator.collect(): List<T> = descendants().filterIsInstance<T>()
 
-    // WITH list elements are not operands of a [RelWith], so they are visited explicitly.
+    // WITH list elements, struct fields, and projections are not operands, so they are visited explicitly.
     private fun Operator.descendants(): List<Operator> {
         val children = operands.flatMap { operand -> operand.toList() }
         val elements = (this as? RelWith)?.elements?.map { it.representation } ?: emptyList()
-        return listOf(this) + (children + elements).flatMap { it.descendants() }
+        val fields = (this as? RexStruct)?.fields?.flatMap { listOf(it.key, it.value) } ?: emptyList()
+        val projections = (this as? RelProject)?.projections ?: emptyList()
+        return listOf(this) + (children + elements + fields + projections).flatMap { it.descendants() }
     }
 
     companion object {
@@ -232,6 +266,16 @@ class RecursiveWithTest {
             case(
                 "column list with duplicate names",
                 "WITH RECURSIVE x(n, n) AS (SELECT 1, 2 FROM << 0 >> AS z UNION ALL SELECT x.n, x.n FROM x) SELECT * FROM x",
+                "duplicate names",
+            ),
+            case(
+                "column list with names that differ in case",
+                "WITH RECURSIVE x(n, N) AS (SELECT 1, 2 FROM << 0 >> AS z UNION ALL SELECT x.n, x.n FROM x) SELECT * FROM x",
+                "duplicate names",
+            ),
+            case(
+                "column list with a regular and a delimited name",
+                "WITH RECURSIVE x(n, \"n\") AS (SELECT 1, 2 FROM << 0 >> AS z UNION ALL SELECT x.n, x.n FROM x) SELECT * FROM x",
                 "duplicate names",
             ),
             case(
@@ -283,6 +327,11 @@ class RecursiveWithTest {
                 "WITH RECURSIVE x(n) AS ($SEED UNION ALL (SELECT x.n FROM x LIMIT 1)) SELECT * FROM x",
                 "LIMIT",
             ),
+            case(
+                "LIMIT in a derived table over the recursive reference",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT d.n FROM (SELECT x.n FROM x LIMIT 1) AS d) SELECT * FROM x",
+                "must not appear in a query having a LIMIT",
+            ),
             // Syntax Rule 3.j.ix.5.B
             case(
                 "recursive reference in a subquery",
@@ -309,6 +358,12 @@ class RecursiveWithTest {
                 "window function in the recursive operand",
                 "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT ROW_NUMBER() OVER (ORDER BY x.n) AS n FROM x) SELECT * FROM x",
                 "aggregate or window functions",
+            ),
+            // PIVOT aggregates its input, like an aggregate function (Syntax Rule 3.j.ix.5.C).
+            case(
+                "PIVOT as a recursive operand",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL PIVOT r.n AT 'k' FROM x AS r) SELECT * FROM x",
+                "must not be a PIVOT query",
             ),
             // Syntax Rules 3.j.ix.5.D and 3.j.ix.5.E
             case(
@@ -344,6 +399,27 @@ class RecursiveWithTest {
          */
         @JvmStatic
         fun unsupportedRecursiveQueries() = listOf(
+            // The recursive operand would widen the type of the seed.
+            case(
+                "recursively derived column of a wider type",
+                "WITH RECURSIVE x(n) AS (SELECT CAST(1 AS SMALLINT) FROM << 0 >> AS z UNION ALL SELECT x.n + 1 FROM x WHERE x.n < 3) SELECT * FROM x",
+                "recursive operand column 'n' of type INTEGER",
+            ),
+            case(
+                "recursively derived column of a growing type",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT x.n + 0.5 FROM x WHERE x.n < 2) SELECT * FROM x",
+                "recursive operand column 'n'",
+            ),
+            case(
+                "character string that would be truncated",
+                "WITH RECURSIVE x(s) AS (SELECT CAST('a' AS VARCHAR(1)) FROM << 0 >> AS z UNION ALL SELECT x.s || 'a' FROM x WHERE CHAR_LENGTH(x.s) < 3) SELECT * FROM x",
+                "recursive operand column 's'",
+            ),
+            case(
+                "column that is not recursively derived of a wider type",
+                "WITH RECURSIVE x(n, m) AS (SELECT 1, CAST(10 AS SMALLINT) FROM << 0 >> AS z UNION ALL SELECT x.n + 1, CAST(100000 AS BIGINT) FROM x WHERE x.n < 2) SELECT * FROM x",
+                "recursive operand column 'm' of type BIGINT",
+            ),
             case(
                 "mutually recursive elements",
                 "WITH RECURSIVE a(n) AS ($SEED UNION ALL SELECT b.n FROM b), b(n) AS (SELECT a.n FROM a) SELECT VALUE a.n FROM a",

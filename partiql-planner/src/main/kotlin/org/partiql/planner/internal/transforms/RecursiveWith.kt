@@ -23,6 +23,7 @@ import org.partiql.ast.FromJoin
 import org.partiql.ast.Identifier
 import org.partiql.ast.JoinType
 import org.partiql.ast.QueryBody
+import org.partiql.ast.SelectPivot
 import org.partiql.ast.SetOpType
 import org.partiql.ast.SetQuantifier
 import org.partiql.ast.WithListElement
@@ -235,11 +236,19 @@ internal object RecursiveWith {
         if (operand.offset != null) {
             unsupported("OFFSET on a recursive operand")
         }
+        // PIVOT aggregates its input rows into a single tuple, like an aggregate function (Syntax Rule 3.j.ix.5.C).
+        if ((operand.body as QueryBody.SFW).select is SelectPivot) {
+            invalid("a recursive operand must not be a PIVOT query")
+        }
         val sites = sites(operand, name)
         if (sites.size > 1) {
             invalid("the recursive reference must appear at most once in a recursive operand (linear recursion)")
         }
         val site = sites.single()
+        // Syntax Rule 3.j.ix.4.
+        if (site.limited) {
+            invalid("the recursive reference must not appear in a query having a LIMIT")
+        }
         if (site.nested) {
             invalid("the recursive reference must not appear within a subquery")
         }
@@ -261,8 +270,15 @@ internal object RecursiveWith {
      * @property derived true if the reference is within a derived table of the FROM clause of the top-level query.
      * @property nullable true if the reference is on the null-producing side of an outer join.
      * @property wildcard true if the reference is the root of a path with wildcard steps, e.g. `FROM x[*].children[*]`.
+     * @property limited true if the reference is within a nested query expression (or derived table) having a LIMIT.
      */
-    private data class Site(val nested: Boolean, val derived: Boolean, val nullable: Boolean, val wildcard: Boolean = false)
+    private data class Site(
+        val nested: Boolean,
+        val derived: Boolean,
+        val nullable: Boolean,
+        val wildcard: Boolean = false,
+        val limited: Boolean = false,
+    )
 
     private fun sites(node: AstNode, name: Identifier.Simple): List<Site> {
         val collector = SiteCollector(name)
@@ -282,7 +298,7 @@ internal object RecursiveWith {
         override fun defaultReturn(node: AstNode, ctx: Site) = Unit
 
         override fun visitExprQuerySet(node: ExprQuerySet, ctx: Site) {
-            defaultVisit(node, ctx.copy(nested = true))
+            defaultVisit(node, ctx.copy(nested = true, limited = ctx.limited || node.limit != null))
         }
 
         override fun visitFromJoin(node: FromJoin, ctx: Site) {
@@ -304,7 +320,7 @@ internal object RecursiveWith {
             }
             if (expr is ExprQuerySet && !ctx.nested && !ctx.derived) {
                 // A derived table of the top-level query; its own query is not considered nested.
-                expr.children.forEach { it.accept(this, ctx.copy(derived = true)) }
+                expr.children.forEach { it.accept(this, ctx.copy(derived = true, limited = ctx.limited || expr.limit != null)) }
             } else {
                 defaultVisit(node, ctx)
             }
