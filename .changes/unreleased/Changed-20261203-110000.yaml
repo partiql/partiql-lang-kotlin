@@ -1,0 +1,5 @@
+kind: Changed
+body: '**EXPERIMENTAL**: Changed a path step, `UNPIVOT` or `SELECT x.*` on a value of type `JSON` to raise `FEATURE_NOT_SUPPORTED` in both modes, since the RFC does not specify them yet.'
+time: 2026-12-03T11:00:00.000000-08:00
+custom:
+    Author: XuechunHHH

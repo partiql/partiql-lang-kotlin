@@ -362,7 +362,7 @@ internal object RelConverter {
             val schema = listOf(binding)
             val props = emptySet<Rel.Prop>()
             val type = relType(schema, props)
-            val op = relOpScan(rex)
+            val op = relOpScan(rex, isPathWildcard = false)
             return rel(type, op)
         }
 
@@ -385,7 +385,7 @@ internal object RelConverter {
             val schema = listOf(k, v)
             val props = emptySet<Rel.Prop>()
             val type = relType(schema, props)
-            val op = relOpUnpivot(rex)
+            val op = relOpUnpivot(rex, isPathWildcard = false)
             return rel(type, op)
         }
 
@@ -789,7 +789,7 @@ internal object RelConverter {
                 is ExprQuerySet -> visit(expr, nil)
                 else -> {
                     val rex = RexConverter.applyRel(expr, env)
-                    val op = relOpScan(rex)
+                    val op = relOpScan(rex, isPathWildcard = false)
                     val type = Rel.Type(listOf(Rel.Binding("_1", ANY, null)), props = emptySet())
                     return rel(type, op)
                 }

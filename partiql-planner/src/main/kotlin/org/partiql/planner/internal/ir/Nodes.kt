@@ -835,6 +835,7 @@ internal data class Rel(
 
         internal data class Scan(
             @JvmField internal val rex: Rex,
+            @JvmField internal val isPathWildcard: Boolean,
         ) : Op() {
             public override val children: List<PlanNode> by lazy {
                 val kids = mutableListOf<PlanNode?>()
@@ -869,6 +870,7 @@ internal data class Rel(
 
         internal data class Unpivot(
             @JvmField internal val rex: Rex,
+            @JvmField internal val isPathWildcard: Boolean,
         ) : Op() {
             public override val children: List<PlanNode> by lazy {
                 val kids = mutableListOf<PlanNode?>()

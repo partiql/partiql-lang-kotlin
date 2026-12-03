@@ -20,6 +20,9 @@ internal class RelOpIteratePermissive(
     override fun open(env: Environment) {
         val r = expr.eval(env.push(Row())).lowerSafe()
         index = 0
+        // Reset on every open: a lateral FROM reopens this operator for each outer row, and an earlier row that wasn't
+        // an array must not turn off AT for a later one.
+        isIndexable = true
         iterator = when (r.type.code()) {
             PType.BAG -> {
                 isIndexable = false

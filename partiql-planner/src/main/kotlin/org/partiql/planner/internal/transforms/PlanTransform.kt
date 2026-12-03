@@ -437,6 +437,7 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
         }
 
         override fun visitRelOpUnpivot(node: IRel.Op.Unpivot, ctx: PType): Any {
+            // isPathWildcard isn't in the public plan; see visitRelOpScan.
             val input = visitRex(node.rex, node.rex.type)
             return operators.unpivot(input)
         }
@@ -447,6 +448,8 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
         }
 
         override fun visitRelOpScan(node: IRel.Op.Scan, ctx: PType): Any {
+            // isPathWildcard isn't in the public plan: the typer has already rejected a `[*]` on a root typed JSON and
+            // wrapped a root typed DYNAMIC in the hidden path_wildcard_check (PlanTyper.guardPathWildcard).
             val input = visitRex(node.rex, node.rex.type)
             return operators.scan(input)
         }

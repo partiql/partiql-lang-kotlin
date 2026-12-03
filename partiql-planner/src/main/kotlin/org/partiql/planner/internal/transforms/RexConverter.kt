@@ -635,7 +635,7 @@ internal object RexConverter {
             )
             val props = emptySet<Rel.Prop>()
             val relType = relType(schema, props)
-            return rel(relType, relOpScan(path))
+            return rel(relType, relOpScan(path, isPathWildcard = true))
         }
 
         /**
@@ -658,7 +658,7 @@ internal object RexConverter {
             )
             val props = emptySet<Rel.Prop>()
             val relType = relType(schema, props)
-            return rel(relType, relOpUnpivot(path))
+            return rel(relType, relOpUnpivot(path, isPathWildcard = true))
         }
 
         private fun rexString(str: String) = rex(STRING, rexOpLit(Datum.string(str)))
