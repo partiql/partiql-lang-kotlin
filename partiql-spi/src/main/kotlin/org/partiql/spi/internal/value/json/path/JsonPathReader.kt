@@ -801,10 +801,11 @@ internal object JsonPathReader {
 
 /**
  * A path string that isn't a `<JSON path expression>` (SQL:2023 Subclause 9.46, Syntax Rule 3). The query operators
- * report it as a compile error, at the path string.
+ * report it as a compile error, at the path string ([JsonPaths.compile]).
  *
+ * @property reason what is wrong with the path.
  * @property position the 0-based character (code point) offset in the path string; its length when the path ends too
  * early.
  */
-internal class JsonPathSyntaxException(reason: String, val position: Int) :
+internal class JsonPathSyntaxException(val reason: String, val position: Int) :
     RuntimeException("$reason at character ${position + 1} of the SQL/JSON path")

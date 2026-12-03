@@ -745,8 +745,7 @@ public interface Datum extends Iterable<Datum> {
         if (length <= 0) {
             throw PErrors.wrappedException(new IllegalArgumentException("VARCHAR of length " + length + " not allowed."));
         }
-        String newValue = value.length() <= length ? value : value.substring(0, length);
-        return new DatumString(newValue, PType.varchar(length));
+        return new DatumString(DatumString.firstCodePoints(value, length), PType.varchar(length));
     }
 
     /**
@@ -768,19 +767,21 @@ public interface Datum extends Iterable<Datum> {
     @NotNull
     static Datum character(@NotNull String value, int length) throws PRuntimeException {
         // TODO: Error or coerce here? Right now coerce, though I think this should likely error.
-        String newValue;
         if (length <= 0) {
             throw PErrors.wrappedException(new IllegalArgumentException("CHAR of length " + length + " not allowed."));
         }
-        if (value.length() < length) {
-            newValue = String.format("%-" + length + "." + length + "s", value);
-        } else if (value.length() == length) {
-            newValue = value;
-        } else {
-            newValue = value.substring(0, length);
+        String kept = DatumString.firstCodePoints(value, length);
+        int count = kept.codePointCount(0, kept.length());
+        if (count == length) {
+            return new DatumString(kept, PType.character(length));
         }
-        return new DatumString(newValue, PType.character(length));
+        StringBuilder padded = new StringBuilder(kept.length() + length - count).append(kept);
+        for (int i = count; i < length; i++) {
+            padded.append(' ');
+        }
+        return new DatumString(padded.toString(), PType.character(length));
     }
+
 
     /**
      * @param value the backing value

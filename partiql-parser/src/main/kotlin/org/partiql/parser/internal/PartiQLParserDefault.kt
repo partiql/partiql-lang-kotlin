@@ -62,7 +62,10 @@ import org.partiql.ast.Ast.exprError
 import org.partiql.ast.Ast.exprExtract
 import org.partiql.ast.Ast.exprInCollection
 import org.partiql.ast.Ast.exprIsType
+import org.partiql.ast.Ast.exprJsonExists
 import org.partiql.ast.Ast.exprJsonParse
+import org.partiql.ast.Ast.exprJsonQuery
+import org.partiql.ast.Ast.exprJsonValue
 import org.partiql.ast.Ast.exprLike
 import org.partiql.ast.Ast.exprLit
 import org.partiql.ast.Ast.exprMatch
@@ -118,6 +121,7 @@ import org.partiql.ast.Ast.identifierSimple
 import org.partiql.ast.Ast.insert
 import org.partiql.ast.Ast.insertSourceDefault
 import org.partiql.ast.Ast.insertSourceExpr
+import org.partiql.ast.Ast.jsonPassing
 import org.partiql.ast.Ast.keyValue
 import org.partiql.ast.Ast.letBinding
 import org.partiql.ast.Ast.onConflict
@@ -199,6 +203,9 @@ import org.partiql.ast.expr.ExprPath
 import org.partiql.ast.expr.ExprQuerySet
 import org.partiql.ast.expr.ExprRowValue
 import org.partiql.ast.expr.ExprWindowFunction
+import org.partiql.ast.expr.JsonBehavior
+import org.partiql.ast.expr.JsonQuotes
+import org.partiql.ast.expr.JsonWrapper
 import org.partiql.ast.expr.PathStep
 import org.partiql.ast.expr.SessionAttribute
 import org.partiql.ast.expr.TrimSpec
@@ -2003,6 +2010,93 @@ internal class PartiQLParserDefault : PartiQLParser {
         override fun visitJsonParse(ctx: GeneratedParser.JsonParseContext) = translate(ctx) {
             val uniqueKeys = ctx.uniqueness?.type == GeneratedParser.WITH
             exprJsonParse(visitExpr(ctx.expr()), uniqueKeys)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun jsonPassingOf(ctx: GeneratedParser.JsonPassingContext) = translate(ctx) {
+            jsonPassing(visitExpr(ctx.expr()), ctx.format != null, visitSymbolPrimitive(ctx.symbolPrimitive()))
+        }
+
+        @Suppress("DEPRECATION")
+        private fun jsonValueBehaviorOf(ctx: GeneratedParser.JsonValueBehaviorContext?): JsonBehavior? = when {
+            ctx == null -> null
+            ctx.ERROR() != null -> JsonBehavior.ERROR()
+            ctx.NULL() != null -> JsonBehavior.NULL()
+            else -> JsonBehavior.DEFAULT(visitExpr(ctx.expr()))
+        }
+
+        @Suppress("DEPRECATION")
+        private fun jsonQueryBehaviorOf(ctx: GeneratedParser.JsonQueryBehaviorContext?): JsonBehavior? = when {
+            ctx == null -> null
+            ctx.ERROR() != null -> JsonBehavior.ERROR()
+            ctx.NULL() != null -> JsonBehavior.NULL()
+            ctx.ARRAY() != null -> JsonBehavior.EMPTY_ARRAY()
+            else -> JsonBehavior.EMPTY_OBJECT()
+        }
+
+        @Suppress("DEPRECATION")
+        override fun visitJsonValue(ctx: GeneratedParser.JsonValueContext) = translate(ctx) {
+            val common = ctx.jsonApiCommon()
+            val returning = ctx.type()?.let { visitAs<DataType>(it).also { t -> isValidTypeParameterOrReport(t, it) } }
+            exprJsonValue(
+                visitExpr(common.input),
+                common.path.getStringValue(),
+                common.jsonPassing().map { jsonPassingOf(it) },
+                returning,
+                jsonValueBehaviorOf(ctx.onEmpty),
+                jsonValueBehaviorOf(ctx.onError),
+            )
+        }
+
+        @Suppress("DEPRECATION")
+        override fun visitJsonQuery(ctx: GeneratedParser.JsonQueryContext) = translate(ctx) {
+            val common = ctx.jsonApiCommon()
+            val returning = ctx.type()?.let { visitAs<DataType>(it).also { t -> isValidTypeParameterOrReport(t, it) } }
+            val wrapper = when (val w = ctx.jsonWrapper()) {
+                null -> null
+                is GeneratedParser.JsonWrapperWithoutContext -> JsonWrapper.WITHOUT()
+                is GeneratedParser.JsonWrapperWithContext ->
+                    if (w.kind?.type == GeneratedParser.CONDITIONAL) JsonWrapper.CONDITIONAL() else JsonWrapper.UNCONDITIONAL()
+                else -> throw error(w, "Unknown JSON_QUERY wrapper behavior")
+            }
+            val quotes = ctx.quotes?.let { if (it.type == GeneratedParser.OMIT) JsonQuotes.OMIT() else JsonQuotes.KEEP() }
+            // SQL:2023 Subclause 6.35, Syntax Rule 8: a quotes behavior can't follow WITH ... WRAPPER. Reported through the
+            // listener as a syntax error at the quotes keyword; throwing would surface as an INTERNAL_ERROR.
+            if (quotes != null && wrapper != null && wrapper.code() != JsonWrapper.WITHOUT) {
+                val token = ctx.quotes
+                val location = SourceLocation(token.line.toLong(), token.charPositionInLine + 1L, token.text.length.toLong())
+                listener.report(PErrors.unexpectedToken(location, token.text, null))
+                return@translate exprError(ctx.text)
+            }
+            exprJsonQuery(
+                visitExpr(common.input),
+                common.path.getStringValue(),
+                common.jsonPassing().map { jsonPassingOf(it) },
+                returning,
+                wrapper,
+                quotes,
+                jsonQueryBehaviorOf(ctx.onEmpty),
+                jsonQueryBehaviorOf(ctx.onError),
+            )
+        }
+
+        @Suppress("DEPRECATION")
+        override fun visitJsonExists(ctx: GeneratedParser.JsonExistsContext) = translate(ctx) {
+            val common = ctx.jsonApiCommon()
+            val onError = ctx.onError?.let {
+                when {
+                    it.TRUE() != null -> JsonBehavior.TRUE()
+                    it.FALSE() != null -> JsonBehavior.FALSE()
+                    it.UNKNOWN() != null -> JsonBehavior.UNKNOWN()
+                    else -> JsonBehavior.ERROR()
+                }
+            }
+            exprJsonExists(
+                visitExpr(common.input),
+                common.path.getStringValue(),
+                common.jsonPassing().map { jsonPassingOf(it) },
+                onError,
+            )
         }
 
         override fun visitTrimFunction(ctx: GeneratedParser.TrimFunctionContext) = translate(ctx) {

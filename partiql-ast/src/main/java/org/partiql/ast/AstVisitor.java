@@ -36,7 +36,11 @@ import org.partiql.ast.expr.ExprMissingPredicate;
 import org.partiql.ast.expr.ExprNullPredicate;
 import org.partiql.ast.expr.ExprBoolTest;
 import org.partiql.ast.expr.ExprIsType;
+import org.partiql.ast.expr.ExprJsonExists;
 import org.partiql.ast.expr.ExprJsonParse;
+import org.partiql.ast.expr.ExprJsonQuery;
+import org.partiql.ast.expr.ExprJsonValue;
+import org.partiql.ast.expr.JsonPassing;
 import org.partiql.ast.expr.ExprLike;
 import org.partiql.ast.expr.ExprLit;
 import org.partiql.ast.expr.ExprMatch;
@@ -561,6 +565,38 @@ public abstract class AstVisitor<R, C> {
      */
     @Deprecated
     public R visitExprJsonParse(ExprJsonParse node, C ctx) {
+        return defaultVisit(node, ctx);
+    }
+
+    /**
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    public R visitExprJsonValue(ExprJsonValue node, C ctx) {
+        return defaultVisit(node, ctx);
+    }
+
+    /**
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    public R visitExprJsonQuery(ExprJsonQuery node, C ctx) {
+        return defaultVisit(node, ctx);
+    }
+
+    /**
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    public R visitExprJsonExists(ExprJsonExists node, C ctx) {
+        return defaultVisit(node, ctx);
+    }
+
+    /**
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    public R visitJsonPassing(JsonPassing node, C ctx) {
         return defaultVisit(node, ctx);
     }
 

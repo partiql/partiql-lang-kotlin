@@ -123,8 +123,20 @@ class ErrorMessageFormatterTest {
         listOf(
             mapOf("LIMIT" to "nesting depth", "MAX" to 255L) to "e: [runtime] JSON text exceeds the nesting depth limit of 255.",
             mapOf("LIMIT" to "number length") to "e: [runtime] JSON text exceeds the number length limit.",
+            mapOf("LIMIT" to "path sequence length", "MAX" to 10L) to "e: [runtime] The SQL/JSON path exceeds the sequence length limit of 10.",
         ).forEach { (properties, expected) ->
             val error = PError(PError.JSON_LIMIT_EXCEEDED, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties)
+            assertEquals(expected, ErrorMessageFormatter.message(error))
+        }
+    }
+
+    @Test
+    fun `formats an invalid SQL JSON path`() {
+        listOf(
+            mapOf("REASON" to "Unexpected ']'", "OFFSET" to 7L) to "e: [semantic] Invalid SQL/JSON path at character 8 of the path: Unexpected ']'.",
+            emptyMap<String, Any>() to "e: [semantic] Invalid SQL/JSON path.",
+        ).forEach { (properties, expected) ->
+            val error = PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, properties)
             assertEquals(expected, ErrorMessageFormatter.message(error))
         }
     }

@@ -256,12 +256,41 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          * with the string types `JSON(...)` accepts, because the user wrote `JSON(...)`, not a call of a function.
          */
         fun typeMismatch(id: Identifier, argTypes: List<PType>, candidates: List<FnOverload>?): PError {
-            val isJsonParse = !id.hasQualifier() && id.getIdentifier().getText() in FunctionUtils.JSON_PARSE_FUNCTIONS
-            return if (isJsonParse) {
+            val name = if (id.hasQualifier()) null else id.getIdentifier().getText()
+            return if (name in FunctionUtils.JSON_PARSE_FUNCTIONS) {
                 PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES, Severity.ERROR())
+            } else if (name in FunctionUtils.JSON_QUERY_FUNCTIONS) {
+                // JSON_VALUE, JSON_QUERY and JSON_EXISTS take a string or a value of type JSON (SQL:2023 10.14 SR 1).
+                PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES + PType.json(), Severity.ERROR())
             } else {
                 PErrors.functionTypeMismatch(null, id, argTypes, candidates)
             }
+        }
+
+        /**
+         * `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS` parse as operators only when the path is a character string
+         * literal (SQL:2023 Subclause 9.46, `<JSON path specification>`). Any other path, such as `'lax ' || '$.a'` or a
+         * column, parses as an ordinary call; with no function of that name, the error says what the operator needs
+         * instead of that a function the user didn't mean to call is missing.
+         */
+        fun notFound(id: Identifier, argTypes: List<PType>): PError {
+            if (!id.hasQualifier()) {
+                val operator = JSON_OPERATOR_NAMES.firstOrNull { id.getIdentifier().matches(it) }
+                if (operator != null) {
+                    return PErrors.invalidJsonPath("the path of ${operator.uppercase()} must be a character string literal")
+                }
+            }
+            return PErrors.functionNotFound(null, id, argTypes)
+        }
+
+        /** The names of the SQL/JSON query operators, as a user writes them. */
+        private val JSON_OPERATOR_NAMES = listOf("json_value", "json_query", "json_exists")
+
+        /** True for `JSON_QUERY` without `RETURNING`, with `OMIT QUOTES`, of an input declared `JSON`. */
+        fun isOmitQuotesOfJson(id: Identifier, args: List<Rex>): Boolean {
+            if (id.hasQualifier() || id.getIdentifier().getText() != FunctionUtils.OP_JSON_QUERY) return false
+            val quotes = (args.getOrNull(6)?.op as? Rex.Op.Lit)?.value ?: return false
+            return args[0].type.code() == PType.JSON && quotes.type.code() == PType.STRING && quotes.string == "OMIT"
         }
 
         /** The types `JSON(...)` accepts for its text. */
@@ -1458,12 +1487,13 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // Type the arguments
             val args = node.args.map { visitRex(it, null) }
             val argTypes = args.map { it.type }
+            if (isOmitQuotesOfJson(node.identifier, args)) {
+                // §6.35 SR 3: OMIT QUOTES needs a string result, and without RETURNING a JSON input gives JSON (SR 1).
+                return errorRexAndReport(_listener, PErrors.typeUnexpected(null, argTypes[0], JSON_TEXT_TYPES, Severity.ERROR()))
+            }
             return when (val resolution = env.resolveFn(node.identifier, args)) {
                 is ScalarRoutineResolution.Success -> visitRex(resolution.rex, null)
-                ScalarRoutineResolution.NotFound -> errorRexAndReport(
-                    _listener,
-                    PErrors.functionNotFound(null, node.identifier, argTypes),
-                )
+                ScalarRoutineResolution.NotFound -> errorRexAndReport(_listener, notFound(node.identifier, argTypes))
                 is ScalarRoutineResolution.TypeMismatch -> errorRexAndReport(
                     _listener,
                     typeMismatch(node.identifier, argTypes, resolution.candidates),

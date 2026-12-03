@@ -39,7 +39,10 @@ import org.partiql.ast.expr.ExprError
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonExists
 import org.partiql.ast.expr.ExprJsonParse
+import org.partiql.ast.expr.ExprJsonQuery
+import org.partiql.ast.expr.ExprJsonValue
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -62,12 +65,17 @@ import org.partiql.ast.expr.ExprTrim
 import org.partiql.ast.expr.ExprValues
 import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.ExprVariant
+import org.partiql.ast.expr.JsonBehavior
+import org.partiql.ast.expr.JsonPassing
+import org.partiql.ast.expr.JsonQuotes
+import org.partiql.ast.expr.JsonWrapper
 import org.partiql.ast.expr.PathStep
 import org.partiql.ast.expr.SessionAttribute
 import org.partiql.ast.expr.TrimSpec
 import org.partiql.ast.expr.TruthValue
 import org.partiql.planner.internal.Env
 import org.partiql.planner.internal.PErrors
+import org.partiql.planner.internal.ScalarRoutineResolution
 import org.partiql.planner.internal.ir.Rel
 import org.partiql.planner.internal.ir.Rex
 import org.partiql.planner.internal.ir.builder.plan
@@ -103,6 +111,10 @@ import org.partiql.planner.internal.util.DateTimeUtils
 import org.partiql.planner.internal.util.FunctionUtils
 import org.partiql.planner.internal.util.IntervalUtils
 import org.partiql.spi.catalog.Identifier
+import org.partiql.spi.errors.PError
+import org.partiql.spi.errors.PErrorKind
+import org.partiql.spi.errors.PRuntimeException
+import org.partiql.spi.errors.Severity
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import java.math.BigDecimal
@@ -1058,6 +1070,188 @@ internal object RexConverter {
         }
 
         /**
+         * `JSON_VALUE`, lowered to the hidden `json_value` function: the input, the path, the `PASSING` names, values
+         * and `FORMAT JSON` flags, the behaviors with their defaults, and an SQL `NULL` of the `RETURNING` type (default
+         * `STRING`, ID074), which gives the call its type.
+         */
+        @Suppress("DEPRECATION")
+        override fun visitExprJsonValue(node: ExprJsonValue, ctx: Env): Rex = jsonOperator(ctx) {
+            val type = jsonReturning(node.returning, JSON_VALUE_RETURNING, JSON_VALUE_TYPES, "JSON_VALUE")
+            val common = jsonCommon(node.input, node.path, node.passing, ctx)
+            val (onEmpty, emptyDefault) = jsonValueBehavior(node.onEmpty, "ON EMPTY", type, ctx)
+            val (onError, errorDefault) = jsonValueBehavior(node.onError, "ON ERROR", type, ctx)
+            val args = common + listOf(onEmpty, emptyDefault, onError, errorDefault, typedNull(type))
+            rex(CompilerType(type), call(FunctionUtils.OP_JSON_VALUE, *args.toTypedArray()))
+        }
+
+        /**
+         * `JSON_QUERY`, lowered to `json_query`, or `json_query_returning` with an SQL `NULL` of the `RETURNING` type.
+         * Without `RETURNING`, the function's instance types the result from the input (§6.35 SR 1, ID101), and the
+         * typer rejects `OMIT QUOTES` with an input declared `JSON` (SR 3).
+         */
+        @Suppress("DEPRECATION")
+        override fun visitExprJsonQuery(node: ExprJsonQuery, ctx: Env): Rex = jsonOperator(ctx) {
+            val type = node.returning?.let { jsonReturning(it, JSON_QUERY_RETURNING, JSON_QUERY_TYPES, "JSON_QUERY") }
+            val common = jsonCommon(node.input, node.path, node.passing, ctx)
+            val wrapper = when (val code = node.wrapper?.code()) {
+                null, JsonWrapper.WITHOUT -> "WITHOUT"
+                JsonWrapper.CONDITIONAL -> "CONDITIONAL"
+                JsonWrapper.UNCONDITIONAL -> "UNCONDITIONAL"
+                else -> throw IllegalStateException("Unknown JsonWrapper code: $code")
+            }
+            val quotes = when (val code = node.quotes?.code()) {
+                null, JsonQuotes.KEEP -> "KEEP"
+                JsonQuotes.OMIT -> "OMIT"
+                else -> throw IllegalStateException("Unknown JsonQuotes code: $code")
+            }
+            val onEmpty = jsonQueryBehavior(node.onEmpty, "ON EMPTY")
+            val onError = jsonQueryBehavior(node.onError, "ON ERROR")
+            val args = common + listOf(stringLit(wrapper), stringLit(quotes), onEmpty, onError)
+            if (type == null) {
+                rex(ANY, call(FunctionUtils.OP_JSON_QUERY, *args.toTypedArray()))
+            } else {
+                rex(CompilerType(type), call(FunctionUtils.OP_JSON_QUERY_RETURNING, *(args + typedNull(type)).toTypedArray()))
+            }
+        }
+
+        /** `JSON_EXISTS`, lowered to `json_exists`. Without `ON ERROR`, it is `FALSE ON ERROR` (§8.23 SR 1). */
+        @Suppress("DEPRECATION")
+        override fun visitExprJsonExists(node: ExprJsonExists, ctx: Env): Rex = jsonOperator(ctx) {
+            val common = jsonCommon(node.input, node.path, node.passing, ctx)
+            val onError = when (val code = node.onError?.code()) {
+                null, JsonBehavior.FALSE -> "FALSE"
+                JsonBehavior.TRUE -> "TRUE"
+                JsonBehavior.UNKNOWN -> "UNKNOWN"
+                JsonBehavior.ERROR -> throw JsonCompileError(PErrors.featureNotSupported("ERROR ON ERROR in JSON_EXISTS"))
+                else -> throw IllegalStateException("Not a JSON_EXISTS behavior: $code")
+            }
+            rex(BOOL, call(FunctionUtils.OP_JSON_EXISTS, *(common + stringLit(onError)).toTypedArray()))
+        }
+
+        /** A compile error in a JSON query operator, which [jsonOperator] reports. */
+        private class JsonCompileError(val error: PError) : RuntimeException(null, null, false, false)
+
+        /** Lowers a JSON query operator; a [JsonCompileError] is reported, and the operator becomes an error node. */
+        private inline fun jsonOperator(ctx: Env, lower: () -> Rex): Rex = try {
+            lower()
+        } catch (e: JsonCompileError) {
+            ctx.listener.report(e.error)
+            rex(ANY, rexOpErr(e.error))
+        }
+
+        /**
+         * The input, the path and the `PASSING` arrays. The path is checked now, with the hidden `json_path_check`
+         * function, so a bad path is a compile error (§9.46 SR 3 and 4) even if no row reaches it.
+         */
+        @Suppress("DEPRECATION")
+        private fun jsonCommon(input: Expr, path: String, passing: List<JsonPassing>, ctx: Env): List<Rex> {
+            val namesDatum = Datum.array(passing.map { Datum.string(it.name.text) })
+            val path = Datum.string(path)
+            jsonCompileTime(FunctionUtils.OP_JSON_PATH_CHECK, listOf(path, namesDatum), ctx)
+            return listOf(
+                visitExprCoerce(input, ctx),
+                rex(STRING, rexOpLit(path)),
+                rex(LIST, rexOpLit(namesDatum)),
+                rex(LIST, rexOpCollection(passing.map { visitExprCoerce(it.value, ctx) })),
+                rex(LIST, rexOpLit(Datum.array(passing.map { Datum.bool(it.isFormatJson) }))),
+            )
+        }
+
+        /**
+         * Calls the hidden function [name] on the constants [args] while the query compiles, and returns its result.
+         * What it raises is a compile error, so it is reported as [PErrorKind.SEMANTIC].
+         */
+        private fun jsonCompileTime(name: String, args: List<Datum>, ctx: Env): Datum {
+            val resolution = ctx.resolveFn(Identifier.regular(name), args.map { rex(CompilerType(it.type), rexOpLit(it)) })
+            val fn = ((resolution as? ScalarRoutineResolution.Success)?.rex?.op as? Rex.Op.Call.Static)?.fn
+                ?: throw JsonCompileError(PErrors.internalError(IllegalStateException("The hidden function $name isn't registered")))
+            return try {
+                fn.invoke(args.toTypedArray())
+            } catch (e: PRuntimeException) {
+                throw JsonCompileError(e.error.copy().also { it.kind = PErrorKind.SEMANTIC() })
+            }
+        }
+
+        /**
+         * A `JSON_VALUE` behavior's name and its default, an SQL `NULL` of [type] for `NULL`. A `DEFAULT` must be a
+         * literal: another expression needs T826, which evaluates it only when it is used, so it is
+         * `FEATURE_NOT_SUPPORTED`. The literal is cast to [type] now, with `CAST`'s rules (the hidden
+         * `json_value_default`). SQL:2023 §9.48 casts a default when it is used, and a failed cast is then an
+         * exception condition; a literal's cast fails on every row that uses it, so it is reported as a compile error.
+         * Tracked in https://github.com/partiql/partiql-lang-kotlin/issues/2051.
+         * `ERROR ON EMPTY` and `ERROR ON ERROR` aren't built yet: `FEATURE_NOT_SUPPORTED`.
+         * Tracked in https://github.com/partiql/partiql-lang-kotlin/issues/2051.
+         */
+        @Suppress("DEPRECATION")
+        private fun jsonValueBehavior(behavior: JsonBehavior?, clause: String, type: PType, ctx: Env): Pair<Rex, Rex> =
+            when (val code = behavior?.code()) {
+                null, JsonBehavior.NULL -> stringLit("NULL") to typedNull(type)
+                JsonBehavior.DEFAULT -> {
+                    val literal = literalOf(requireNotNull(behavior.value))
+                        ?: throw JsonCompileError(PErrors.featureNotSupported("DEFAULT $clause with an expression that isn't a literal in JSON_VALUE"))
+                    val value = jsonCompileTime(FunctionUtils.OP_JSON_VALUE_DEFAULT, listOf(literal, Datum.nullValue(type)), ctx)
+                    stringLit("DEFAULT") to rex(CompilerType(type), rexOpLit(value))
+                }
+                JsonBehavior.ERROR -> throw JsonCompileError(PErrors.featureNotSupported("ERROR $clause in JSON_VALUE"))
+                else -> throw IllegalStateException("Not a JSON_VALUE behavior: $code")
+            }
+
+        /** A `JSON_QUERY` behavior's name. `ERROR ON EMPTY` and `ERROR ON ERROR` aren't built yet. */
+        @Suppress("DEPRECATION")
+        private fun jsonQueryBehavior(behavior: JsonBehavior?, clause: String): Rex = when (val code = behavior?.code()) {
+            null, JsonBehavior.NULL -> stringLit("NULL")
+            JsonBehavior.EMPTY_ARRAY -> stringLit("EMPTY_ARRAY")
+            JsonBehavior.EMPTY_OBJECT -> stringLit("EMPTY_OBJECT")
+            JsonBehavior.ERROR -> throw JsonCompileError(PErrors.featureNotSupported("ERROR $clause in JSON_QUERY"))
+            else -> throw IllegalStateException("Not a JSON_QUERY behavior: $code")
+        }
+
+        /**
+         * The value of a literal, or of a signed numeric literal such as `-1`, which the parser writes as an operator
+         * on one; null for any other expression.
+         */
+        private fun literalOf(e: Expr): Datum? = when {
+            e is ExprLit -> e.lit.toDatum()
+            e is ExprOperator && e.lhs == null && e.rhs is ExprLit && (e.symbol == "-" || e.symbol == "+") -> {
+                val d = (e.rhs as ExprLit).lit.toDatum()
+                if (e.symbol == "+") {
+                    d.takeIf { it.type.code() in SIGNED_LITERAL_TYPES }
+                } else {
+                    when (d.type.code()) {
+                        PType.INTEGER -> Datum.integer(-d.int)
+                        PType.BIGINT -> Datum.bigint(-d.long)
+                        PType.DECIMAL -> Datum.decimal(d.bigDecimal.negate(), d.type.precision, d.type.scale)
+                        PType.DOUBLE -> Datum.doublePrecision(-d.double)
+                        else -> null
+                    }
+                }
+            }
+            else -> null
+        }
+
+        /**
+         * The `RETURNING` type, which must be one of the types [allowed] (§6.28 SR 2, §6.35), given as [DataType] codes;
+         * another is `TYPE_UNEXPECTED`, listing the [expected] types. A missing one is `STRING` (ID074). `RETURNING JSON` needs the JSON data type's syntax, which comes with
+         * `CAST(... AS JSON)`, so it is `FEATURE_NOT_SUPPORTED` for now.
+         * Tracked in https://github.com/partiql/partiql-lang-kotlin/issues/2051.
+         */
+        private fun jsonReturning(returning: DataType?, allowed: Set<Int>, expected: List<PType>, operator: String): PType {
+            if (returning == null) return PType.string()
+            val code = returning.code()
+            if (code == DataType.USER_DEFINED && returning.name?.identifier?.text.equals("JSON", ignoreCase = true)) {
+                throw JsonCompileError(PErrors.featureNotSupported("RETURNING JSON in $operator"))
+            }
+            if (code !in allowed) {
+                throw JsonCompileError(PErrors.typeUnexpected(null, null, expected, Severity.ERROR()))
+            }
+            return visitType(returning)
+        }
+
+        private fun stringLit(s: String): Rex = rex(STRING, rexOpLit(Datum.string(s)))
+
+        private fun typedNull(type: PType): Rex = rex(CompilerType(type), rexOpLit(Datum.nullValue(type)))
+
+        /**
          * TRIM([LEADING|TRAILING|BOTH]? (<arg1> FROM)? <arg0>)
          */
         override fun visitExprTrim(node: ExprTrim, ctx: Env): Rex {
@@ -1426,6 +1620,34 @@ internal object RexConverter {
         private val STRUCT: CompilerType = CompilerType(PType.struct())
         private val BAG: CompilerType = CompilerType(PType.bag())
         private val LIST: CompilerType = CompilerType(PType.array())
+
+        /** The `<data type>`s `JSON_QUERY ... RETURNING` takes, other than `JSON`: the character string types (6.35). */
+        private val JSON_QUERY_RETURNING: Set<Int> = setOf(
+            DataType.CHARACTER, DataType.CHAR, DataType.CHARACTER_VARYING, DataType.VARCHAR, DataType.CLOB, DataType.STRING,
+        )
+
+        /**
+         * The `<data type>`s `JSON_VALUE ... RETURNING` takes (SQL:2023 6.28 SR 2): character string, numeric, boolean and
+         * datetime. Checked before the type is converted, since some types, such as `BIT`, have no [PType] yet.
+         */
+        private val JSON_VALUE_RETURNING: Set<Int> = JSON_QUERY_RETURNING + setOf(
+            DataType.NUMERIC, DataType.DEC, DataType.DECIMAL,
+            DataType.BIGINT, DataType.INT8, DataType.INTEGER8, DataType.INT4, DataType.INTEGER4, DataType.INTEGER, DataType.INT,
+            DataType.INT2, DataType.INTEGER2, DataType.SMALLINT, DataType.TINYINT, DataType.FLOAT, DataType.REAL, DataType.DOUBLE_PRECISION,
+            DataType.BOOL, DataType.BOOLEAN,
+            DataType.DATE, DataType.TIME, DataType.TIME_WITHOUT_TIME_ZONE, DataType.TIME_WITH_TIME_ZONE,
+            DataType.TIMESTAMP, DataType.TIMESTAMP_WITHOUT_TIME_ZONE, DataType.TIMESTAMP_WITH_TIME_ZONE,
+        )
+
+        /** The types reported when `RETURNING` names another type. */
+        private val JSON_QUERY_TYPES: List<PType> = listOf(PType.character(), PType.varchar(), PType.clob(), PType.string())
+        private val JSON_VALUE_TYPES: List<PType> = JSON_QUERY_TYPES + listOf(
+            PType.tinyint(), PType.smallint(), PType.integer(), PType.bigint(), PType.decimal(), PType.real(), PType.doublePrecision(),
+            PType.bool(), PType.date(), PType.time(), PType.timez(), PType.timestamp(), PType.timestampz(),
+        )
+
+        /** The literal types a sign can precede in a `DEFAULT`. */
+        private val SIGNED_LITERAL_TYPES: Set<Int> = setOf(PType.INTEGER, PType.BIGINT, PType.DECIMAL, PType.DOUBLE)
         private val INT: CompilerType = CompilerType(PType.numeric(38, 0))
         private val INT4: CompilerType = CompilerType(PType.integer())
         private val TIMESTAMP: CompilerType = CompilerType(PType.timestamp(6))

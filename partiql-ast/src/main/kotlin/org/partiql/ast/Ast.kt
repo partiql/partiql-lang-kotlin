@@ -34,7 +34,10 @@ import org.partiql.ast.expr.ExprError
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonExists
 import org.partiql.ast.expr.ExprJsonParse
+import org.partiql.ast.expr.ExprJsonQuery
+import org.partiql.ast.expr.ExprJsonValue
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -61,6 +64,10 @@ import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.ExprVariant
 import org.partiql.ast.expr.ExprWindow
 import org.partiql.ast.expr.ExprWindowFunction
+import org.partiql.ast.expr.JsonBehavior
+import org.partiql.ast.expr.JsonPassing
+import org.partiql.ast.expr.JsonQuotes
+import org.partiql.ast.expr.JsonWrapper
 import org.partiql.ast.expr.PathStep
 import org.partiql.ast.expr.PathStep.AllFields
 import org.partiql.ast.expr.SessionAttribute
@@ -289,6 +296,64 @@ public object Ast {
     public fun exprJsonParse(value: Expr, uniqueKeys: Boolean = false): ExprJsonParse {
         return ExprJsonParse(value, uniqueKeys)
     }
+
+    /**
+     * `JSON_VALUE` (SQL:2023 §6.28). A null clause is SQL:2023's default.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
+    @Suppress("DEPRECATION")
+    @JvmStatic
+    public fun exprJsonValue(
+        input: Expr,
+        path: String,
+        passing: List<JsonPassing> = emptyList(),
+        returning: DataType? = null,
+        onEmpty: JsonBehavior? = null,
+        onError: JsonBehavior? = null,
+    ): ExprJsonValue = ExprJsonValue(input, path, passing, returning, onEmpty, onError)
+
+    /**
+     * `JSON_QUERY` (SQL:2023 §6.35). A null clause is SQL:2023's default.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
+    @Suppress("DEPRECATION")
+    @JvmStatic
+    public fun exprJsonQuery(
+        input: Expr,
+        path: String,
+        passing: List<JsonPassing> = emptyList(),
+        returning: DataType? = null,
+        wrapper: JsonWrapper? = null,
+        quotes: JsonQuotes? = null,
+        onEmpty: JsonBehavior? = null,
+        onError: JsonBehavior? = null,
+    ): ExprJsonQuery = ExprJsonQuery(input, path, passing, returning, wrapper, quotes, onEmpty, onError)
+
+    /**
+     * `JSON_EXISTS` (SQL:2023 §8.23). A null `ON ERROR` is `FALSE ON ERROR`.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
+    @Suppress("DEPRECATION")
+    @JvmStatic
+    public fun exprJsonExists(
+        input: Expr,
+        path: String,
+        passing: List<JsonPassing> = emptyList(),
+        onError: JsonBehavior? = null,
+    ): ExprJsonExists = ExprJsonExists(input, path, passing, onError)
+
+    /**
+     * A `PASSING` argument: `value [FORMAT JSON] AS name`, in the order SQL writes it.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
+    @Suppress("DEPRECATION")
+    @JvmStatic
+    public fun jsonPassing(value: Expr, formatJson: Boolean, name: Identifier.Simple): JsonPassing =
+        JsonPassing(value, formatJson, name)
 
     @JvmStatic
     @JvmOverloads

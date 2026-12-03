@@ -32,7 +32,10 @@ import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprExtract
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprIsType
+import org.partiql.ast.expr.ExprJsonExists
 import org.partiql.ast.expr.ExprJsonParse
+import org.partiql.ast.expr.ExprJsonQuery
+import org.partiql.ast.expr.ExprJsonValue
 import org.partiql.ast.expr.ExprLike
 import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMap
@@ -59,6 +62,8 @@ import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.ExprVariant
 import org.partiql.ast.expr.ExprWindow
 import org.partiql.ast.expr.ExprWindowFunction
+import org.partiql.ast.expr.JsonBehavior
+import org.partiql.ast.expr.JsonPassing
 import org.partiql.ast.expr.PathStep
 import org.partiql.ast.graph.GraphMatch
 import org.partiql.ast.graph.GraphPattern
@@ -449,6 +454,59 @@ public abstract class AstRewriter<C> : AstVisitor<AstNode, C>() {
         val value = visitExpr(node.value, ctx) as Expr
         return if (value !== node.value) {
             ExprJsonParse(value, node.isUniqueKeys)
+        } else {
+            node
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun rewritePassing(passing: List<JsonPassing>, ctx: C): List<JsonPassing> =
+        _visitList(passing, ctx, ::visitJsonPassing)
+
+    @Suppress("DEPRECATION")
+    override fun visitJsonPassing(node: JsonPassing, ctx: C): AstNode {
+        val value = visitExpr(node.value, ctx) as Expr
+        return if (value !== node.value) JsonPassing(value, node.isFormatJson, node.name) else node
+    }
+
+    /** A behavior with its `DEFAULT` value rewritten, or the same behavior when the value doesn't change. */
+    @Suppress("DEPRECATION")
+    private fun rewriteBehavior(behavior: JsonBehavior?, ctx: C): JsonBehavior? {
+        val value = behavior?.value ?: return behavior
+        val rewritten = visitExpr(value, ctx) as Expr
+        return if (rewritten !== value) JsonBehavior.DEFAULT(rewritten) else behavior
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonValue(node: ExprJsonValue, ctx: C): AstNode {
+        val input = visitExpr(node.input, ctx) as Expr
+        val passing = rewritePassing(node.passing, ctx)
+        val onEmpty = rewriteBehavior(node.onEmpty, ctx)
+        val onError = rewriteBehavior(node.onError, ctx)
+        return if (input !== node.input || passing !== node.passing || onEmpty !== node.onEmpty || onError !== node.onError) {
+            ExprJsonValue(input, node.path, passing, node.returning, onEmpty, onError)
+        } else {
+            node
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonQuery(node: ExprJsonQuery, ctx: C): AstNode {
+        val input = visitExpr(node.input, ctx) as Expr
+        val passing = rewritePassing(node.passing, ctx)
+        return if (input !== node.input || passing !== node.passing) {
+            ExprJsonQuery(input, node.path, passing, node.returning, node.wrapper, node.quotes, node.onEmpty, node.onError)
+        } else {
+            node
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun visitExprJsonExists(node: ExprJsonExists, ctx: C): AstNode {
+        val input = visitExpr(node.input, ctx) as Expr
+        val passing = rewritePassing(node.passing, ctx)
+        return if (input !== node.input || passing !== node.passing) {
+            ExprJsonExists(input, node.path, passing, node.onError)
         } else {
             node
         }

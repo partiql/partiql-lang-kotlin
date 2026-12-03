@@ -49,6 +49,7 @@ class PErrorCodeTests {
             "INVALID_JSON_TEXT" to 30,
             "JSON_LIMIT_EXCEEDED" to 31,
             "JSON_DUPLICATE_KEY" to 32,
+            "INVALID_JSON_PATH" to 33,
         )
 
         // Preparation

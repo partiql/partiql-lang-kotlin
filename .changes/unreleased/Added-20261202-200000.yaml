@@ -1,0 +1,5 @@
+kind: Added
+body: '**EXPERIMENTAL**: Added `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS`. An unqualified `json_value`, `json_query` or `json_exists` call with a literal path is now that operator.'
+time: 2026-12-02T20:00:00.000000-08:00
+custom:
+    Author: XuechunHHH

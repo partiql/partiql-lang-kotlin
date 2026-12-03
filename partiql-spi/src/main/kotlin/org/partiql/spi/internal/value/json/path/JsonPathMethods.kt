@@ -288,20 +288,10 @@ private fun toText(item: Datum): String {
             PType.INTEGER -> return v.int.toString()
             PType.BIGINT -> return v.long.toString()
             PType.DECIMAL -> return v.bigDecimal.toPlainString()
-            PType.DOUBLE -> return approximateLiteral(v.double)
+            PType.DOUBLE -> return NumberUtils.approximateLiteral(v.double)
         }
     }
     throw PathFailure(JsonPathSqlState.NON_STRING_ITEM, ".string() on ${kind(item)}")
-}
-
-/** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
-private fun approximateLiteral(d: Double): String {
-    if (d == 0.0) return "0E0"
-    val shortest = NumberUtils.decimalOf(Math.abs(d))
-    val digits = shortest.unscaledValue().toString()
-    val exponent = digits.length - 1 - shortest.scale()
-    val sign = if (d < 0) "-" else ""
-    return "$sign${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
 }
 
 /** `CEILING(x)` and `FLOOR(x)`: an exact number keeps its type with scale 0; a double stays a double. */

@@ -1,0 +1,5 @@
+kind: Added
+body: '**EXPERIMENTAL**: Added `PError.INVALID_JSON_PATH`, the compile error for an invalid SQL/JSON path.'
+time: 2026-12-02T20:01:00.000000-08:00
+custom:
+    Author: XuechunHHH

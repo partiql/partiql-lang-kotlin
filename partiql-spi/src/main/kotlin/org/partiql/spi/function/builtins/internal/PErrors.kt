@@ -17,6 +17,15 @@ internal object PErrors {
     }
 
     /**
+     * @see PError.INVALID_JSON_PATH
+     */
+    fun invalidJsonPathException(reason: String, offset: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>("REASON" to reason)
+        if (offset != null && offset >= 0) properties["OFFSET"] = offset
+        return PRuntimeException(PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, properties))
+    }
+
+    /**
      * @see PError.JSON_LIMIT_EXCEEDED
      */
     fun jsonLimitExceededException(limit: String, max: Long?): PRuntimeException {
@@ -66,6 +75,20 @@ internal object PErrors {
             )
         )
     }
+
+    /**
+     * @see PError.UNDEFINED_CAST
+     */
+    fun castUndefinedException(input: PType, target: PType): PRuntimeException = PRuntimeException(
+        PError(PError.UNDEFINED_CAST, Severity.ERROR(), PErrorKind.EXECUTION(), null, mapOf("INPUT_TYPE" to input, "TARGET_TYPE" to target))
+    )
+
+    /**
+     * @see PError.INVALID_CHAR_VALUE_FOR_CAST
+     */
+    fun invalidCharValueForCastException(value: String): PRuntimeException = PRuntimeException(
+        PError(PError.INVALID_CHAR_VALUE_FOR_CAST, Severity.ERROR(), PErrorKind.EXECUTION(), null, mapOf("VALUE" to value))
+    )
 
     fun numericValueOutOfRangeException(value: String, type: PType): PRuntimeException {
         return PRuntimeException(
