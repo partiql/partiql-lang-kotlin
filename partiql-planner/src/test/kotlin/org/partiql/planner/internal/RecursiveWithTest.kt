@@ -35,8 +35,11 @@ import org.partiql.spi.Context
 import org.partiql.spi.catalog.Catalog
 import org.partiql.spi.catalog.Session
 import org.partiql.spi.errors.PError
+import org.partiql.spi.errors.PErrorKind
+import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.types.PType
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -171,6 +174,34 @@ class RecursiveWithTest {
         val (_, errors) = plan(query)
         assertTrue(errors.problems.any { it.code() == PError.VAR_REF_NOT_FOUND }, "Received: ${errors.problems}")
         assertTrue(errors.problems.none { it.code() == PError.INTERNAL_ERROR || it.code() == PError.INVALID_RECURSIVE_QUERY }, "Received: ${errors.problems}")
+    }
+
+    @Test
+    fun `a recursive element containing a lateral join is planned without inlining`() {
+        // When inlined, it is reported as not supported (see unsupportedRecursiveQueries).
+        val query = """
+            WITH RECURSIVE nodes(name, children) AS (
+                SELECT t.name, t.children FROM << { 'name': 'a', 'children': [] } >> AS t
+                UNION ALL
+                SELECT c.name, c.children FROM nodes AS n, n.children AS c
+            )
+            SELECT VALUE n.name FROM nodes AS n
+        """.trimIndent()
+        val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
+        val (plan, errors) = plan(query, planner)
+        assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
+        assertEquals(1, plan.collect<RelRecursiveUnion>().single().recursive.collect<RexWorkingTable>().size)
+    }
+
+    @Test
+    fun `the SEARCH and CYCLE clauses are syntax errors`() {
+        listOf(
+            "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT x.n + 1 FROM x WHERE x.n < 3) SEARCH DEPTH FIRST BY n SET ord SELECT * FROM x",
+            "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT x.n + 1 FROM x WHERE x.n < 3) CYCLE n SET is_cycle USING path SELECT * FROM x",
+        ).forEach { query ->
+            val error = assertFailsWith<PRuntimeException>(query) { parser.parse(query) }.error
+            assertEquals(PErrorKind.SYNTAX, error.kind.code(), "Received: $error")
+        }
     }
 
     @Test
@@ -372,6 +403,11 @@ class RecursiveWithTest {
                 "INTERSECT ALL or EXCEPT ALL",
             ),
             case(
+                "recursive reference within INTERSECT ALL",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL (SELECT x.n FROM x INTERSECT ALL SELECT 2 FROM << 0 >> AS y)) SELECT * FROM x",
+                "must not appear within INTERSECT ALL or EXCEPT ALL",
+            ),
+            case(
                 "recursive reference in the right operand of EXCEPT",
                 "WITH RECURSIVE x(n) AS (($SEED UNION ALL SELECT x.n FROM x) EXCEPT SELECT x.n FROM x) SELECT * FROM x",
                 "right operand of EXCEPT",
@@ -434,6 +470,11 @@ class RecursiveWithTest {
                 "OFFSET on the recursive element",
                 "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT x.n FROM x OFFSET 1) SELECT * FROM x",
                 "OFFSET on a recursive WITH list element",
+            ),
+            case(
+                "OFFSET on a recursive operand",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL (SELECT x.n + 1 FROM x WHERE x.n < 3 OFFSET 1)) SELECT * FROM x",
+                "OFFSET on a recursive operand",
             ),
             case(
                 "ORDER BY on a recursive operand",

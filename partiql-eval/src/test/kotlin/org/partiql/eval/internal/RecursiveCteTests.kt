@@ -31,6 +31,37 @@ class RecursiveCteTests {
     @Execution(ExecutionMode.CONCURRENT)
     fun successTests(tc: SuccessTestCase) = tc.run()
 
+    @Test
+    fun `an error within the recursion is raised in STRICT mode`() = FailureTestCase(
+        name = "division by zero in the third iteration",
+        input = """
+            WITH RECURSIVE r(n, q) AS (
+                SELECT 1, 0 FROM << 0 >> AS z
+                UNION ALL
+                SELECT x.n + 1, 6 / (2 - x.n) FROM r AS x WHERE x.n < 3
+            )
+            SELECT VALUE x.q FROM r AS x;
+        """.trimIndent(),
+        mode = Mode.STRICT(),
+        expectedCode = PError.DIVISION_BY_ZERO,
+    ).run()
+
+    @Test
+    fun `a recursive value that cannot be cast to the type of the seed is an error in STRICT mode`() = FailureTestCase(
+        name = "string into an INT column",
+        input = """
+            WITH RECURSIVE r(n) AS (
+                SELECT CAST(1 AS INT) FROM << 0 >> AS z
+                UNION ALL
+                SELECT v.s FROM vals AS v, r AS x WHERE x.n < 2
+            )
+            SELECT VALUE x.n FROM r AS x;
+        """.trimIndent(),
+        mode = Mode.STRICT(),
+        globals = listOf(vals),
+        expectedCode = PError.INVALID_CHAR_VALUE_FOR_CAST,
+    ).run()
+
     /**
      * There is no iteration limit (SQL:2023 Part 2, Subclause 7.17, NOTE 322), so a recursion without a fixpoint must
      * be cancellable via [Thread.interrupt].
@@ -101,17 +132,11 @@ class RecursiveCteTests {
             """
         )
 
-        private val tree = Global(
-            name = "tree",
+        private val vals = Global(
+            name = "vals",
             value = """
                 [
-                    {
-                        "name": "a",
-                        "children": [
-                            { "name": "b", "children": [ { "name": "d", "children": [] } ] },
-                            { "name": "c", "children": [] }
-                        ]
-                    }
+                    { "s": "x" }
                 ]
             """
         )
@@ -154,6 +179,46 @@ class RecursiveCteTests {
                     Datum.smallint(4),
                     Datum.smallint(5),
                 )
+            ),
+            SuccessTestCase(
+                name = "An empty seed produces no rows",
+                input = """
+                    WITH RECURSIVE r(n) AS (
+                        SELECT 1 FROM << >> AS z
+                        UNION ALL
+                        SELECT x.n + 1 FROM r AS x WHERE x.n < 3
+                    )
+                    SELECT VALUE x.n FROM r AS x;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                expected = Datum.bagVararg(),
+            ),
+            SuccessTestCase(
+                name = "UNION DISTINCT removes duplicate NULL rows",
+                input = """
+                    WITH RECURSIVE r(n) AS (
+                        SELECT NULL FROM << 0, 0 >> AS z
+                        UNION
+                        SELECT x.n FROM r AS x
+                    )
+                    SELECT VALUE x.n FROM r AS x;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                expected = Datum.bagVararg(Datum.nullValue()),
+            ),
+            SuccessTestCase(
+                name = "A recursive value that cannot be cast to the type of the seed is MISSING in PERMISSIVE mode",
+                input = """
+                    WITH RECURSIVE r(n) AS (
+                        SELECT CAST(1 AS INT) FROM << 0 >> AS z
+                        UNION ALL
+                        SELECT v.s FROM vals AS v, r AS x WHERE x.n < 2
+                    )
+                    SELECT VALUE x.n FROM r AS x;
+                """.trimIndent(),
+                mode = Mode.PERMISSIVE(),
+                globals = listOf(vals),
+                expected = Datum.bagVararg(Datum.integer(1), Datum.missing()),
             ),
             SuccessTestCase(
                 name = "Counting with UNION ALL",
@@ -302,7 +367,7 @@ class RecursiveCteTests {
                 )
             ),
             SuccessTestCase(
-                name = "Path accumulation widens the working table type",
+                name = "Path accumulation over a string column",
                 input = """
                     WITH RECURSIVE p(n, path) AS (
                         SELECT 1, '1' FROM << 0 >> AS z
