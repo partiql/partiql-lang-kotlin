@@ -295,14 +295,7 @@ private fun toText(item: Datum): String {
 }
 
 /** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
-private fun approximateLiteral(d: Double): String {
-    if (d == 0.0) return "0E0"
-    val shortest = NumberUtils.decimalOf(Math.abs(d))
-    val digits = shortest.unscaledValue().toString()
-    val exponent = digits.length - 1 - shortest.scale()
-    val sign = if (d < 0) "-" else ""
-    return "$sign${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
-}
+private fun approximateLiteral(d: Double): String = NumberUtils.approximateLiteral(d)
 
 /** `CEILING(x)` and `FLOOR(x)`: an exact number keeps its type with scale 0; a double stays a double. */
 private fun round(v: Datum, mode: RoundingMode): Datum = when (v.type.code()) {

@@ -41,6 +41,21 @@ internal object NumberUtils {
      * `5.6843418860808015E-14`, 16 digits round half-even down to a decimal that doesn't read back, while the one above,
      * `5.684341886080802E-14`, does. Seventeen digits always read back.
      */
+    /**
+     * A finite double as SQL:2023's approximate numeric literal (Subclause 6.13, General Rule 12b): `0E0` for zero, and
+     * otherwise the shortest literal whose mantissa is one digit, a period and an unsigned integer, such as `1.5E0` or
+     * `-1.0E-7`. Its digits are [decimalOf]'s, so it reads back as the same double on every JVM. It is also valid JSON
+     * text for a number, which reads back as `DOUBLE PRECISION` because it has an exponent.
+     */
+    internal fun approximateLiteral(value: Double): String {
+        if (value == 0.0) return "0E0"
+        val shortest = decimalOf(Math.abs(value))
+        val digits = shortest.unscaledValue().toString()
+        val exponent = digits.length - 1 - shortest.scale()
+        val sign = if (value < 0) "-" else ""
+        return "$sign${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
+    }
+
     internal fun decimalOf(value: Double): BigDecimal {
         require(value.isFinite()) { "not a finite double: $value" }
         if (value == 0.0) return BigDecimal.ZERO
