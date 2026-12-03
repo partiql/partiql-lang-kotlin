@@ -1,0 +1,5 @@
+kind: Changed
+body: '**BREAKING**: DECIMAL and NUMERIC types must satisfy `precision >= 1` and `0 <= scale <= precision` (SQL:2023 §4.5 and §6.1 Syntax Rules 23 and 25). `PType.decimal(p, s)` and `PType.numeric(p, s)` now throw `IllegalArgumentException` for any other precision/scale, and `Datum.decimal(BigDecimal, int, int)` and `Datum.numeric(BigDecimal, int, int)` reject it instead of coercing it to a different type.'
+time: 2026-11-30T10:37:47.000000-08:00
+custom:
+    Author: AugustineFu

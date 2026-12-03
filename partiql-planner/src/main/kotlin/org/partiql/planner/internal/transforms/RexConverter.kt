@@ -196,8 +196,12 @@ internal object RexConverter {
                 Literal.EXACT_NUM -> {
                     // An exact literal keeps every digit, also past DECIMAL's default precision of 38: SQL:2023 §5.3
                     // Syntax Rule 29 requires an exact numeric literal to be represented exactly.
+                    // java.math.BigDecimal may report a scale above its precision (0.001 -> (1, 3)) or a negative
+                    // scale (1E+3 -> (1, -3)), so derive the smallest well-formed DECIMAL(precision, scale).
                     val dec = lit.bigDecimalValue()
-                    Datum.decimal(dec, dec.precision(), dec.scale())
+                    val scale = maxOf(dec.scale(), 0)
+                    val precision = maxOf(maxOf(dec.precision() - dec.scale(), 0) + scale, 1)
+                    Datum.decimal(dec, precision, scale)
                 }
                 Literal.INT_NUM -> {
                     val n = lit.numberValue()
@@ -221,7 +225,7 @@ internal object RexConverter {
                     try {
                         val v = BigInteger(n)
                         val vDecimal = BigDecimal(v)
-                        return Datum.decimal(vDecimal, vDecimal.precision(), vDecimal.scale())
+                        return Datum.decimal(vDecimal, vDecimal.precision(), 0)
                     } catch (ex: NumberFormatException) {
                         throw ex
                     }

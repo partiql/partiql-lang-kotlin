@@ -74,6 +74,17 @@ internal object NumberUtils {
     }
 
     /**
+     * Creates a DECIMAL [Datum] whose type is the smallest well-formed DECIMAL(precision, scale) that holds [value]
+     * exactly. java.math.BigDecimal may report a precision below its scale (for magnitude < 1 values such as 0.001)
+     * or a negative scale (e.g. 1E+3), neither of which is a valid DECIMAL type.
+     */
+    internal fun toDecimalDatum(value: BigDecimal): Datum {
+        val scale = maxOf(value.scale(), 0)
+        val precision = maxOf(maxOf(value.precision() - value.scale(), 0) + scale, 1)
+        return Datum.decimal(value, precision, scale)
+    }
+
+    /**
      * Factory function to create a [BigDecimal] using correct precision, use it in favor of native BigDecimal constructors
      * and factory methods
      */
@@ -317,15 +328,9 @@ internal object NumberUtils {
         PType.DOUBLE -> Datum.doublePrecision(this.toDouble())
         PType.DECIMAL -> {
             when (this) {
-                is BigDecimal -> Datum.decimal(this, this.precision(), this.scale())
-                is BigInteger -> {
-                    val d = this.toBigDecimal()
-                    Datum.decimal(d, d.precision(), d.scale())
-                }
-                else -> {
-                    val d = BigDecimal.valueOf(this.toDouble())
-                    Datum.decimal(d, d.precision(), d.scale())
-                }
+                is BigDecimal -> toDecimalDatum(this)
+                is BigInteger -> toDecimalDatum(this.toBigDecimal())
+                else -> toDecimalDatum(BigDecimal.valueOf(this.toDouble()))
             }
         }
         PType.TINYINT -> Datum.tinyint(this.toByte())
@@ -344,7 +349,7 @@ internal object NumberUtils {
         is Int -> Datum.integer(this)
         is Long -> Datum.bigint(this)
         is Double -> Datum.doublePrecision(this)
-        is BigDecimal -> Datum.decimal(this, this.precision(), this.scale())
+        is BigDecimal -> toDecimalDatum(this)
         is BigInteger -> Datum.numeric(this.toBigDecimal())
         else -> TODO("Could not convert $this to PartiQL Value")
     }
