@@ -118,7 +118,7 @@ class AstNodeTest {
     // Every optional clause of the JSON query operators is null here, and getChildren() must skip it.
     @Test
     @Suppress("DEPRECATION")
-    fun exprJsonValue() = assertNullSafe(Ast.exprJsonValue(lit(), "lax $", listOf(Ast.jsonPassing(lit(), Identifier.Simple.regular("i")))))
+    fun exprJsonValue() = assertNullSafe(Ast.exprJsonValue(lit(), "lax $", listOf(Ast.jsonPassing(lit(), false, Identifier.Simple.regular("i")))))
 
     @Test
     @Suppress("DEPRECATION")

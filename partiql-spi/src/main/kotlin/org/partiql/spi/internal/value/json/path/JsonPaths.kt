@@ -22,6 +22,7 @@ internal object JsonPaths {
      *   binds the path variable `$i`", so the name binds the variable that has the same text.
      * - Two `PASSING` arguments with the same name raise [PError.FEATURE_NOT_SUPPORTED]: SQL:2023 has no rule for it,
      *   and the RFC doesn't decide it.
+     *   Tracked in https://github.com/partiql/partiql-lang-kotlin/issues/2051.
      * - The reader's limits and the parts that aren't supported yet raise their own errors (see [JsonPathReader]).
      */
     fun compile(path: String, names: List<String>): JsonPath {

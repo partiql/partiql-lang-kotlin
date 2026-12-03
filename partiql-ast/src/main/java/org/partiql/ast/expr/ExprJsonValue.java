@@ -41,33 +41,26 @@ public final class ExprJsonValue extends Expr {
     private final JsonBehavior onEmpty;
 
     @Nullable
-    private final Expr onEmptyDefault;
-
-    @Nullable
     private final JsonBehavior onError;
-
-    @Nullable
-    private final Expr onErrorDefault;
 
     /**
      * @param input the context item: a string that holds JSON text, or a value of type JSON
      * @param path the path string, in the SQL/JSON path language
      * @param passing the {@code PASSING} arguments, in order
      * @param returning the {@code RETURNING} type, or null
-     * @param onEmpty the {@code ON EMPTY} behavior, or null
-     * @param onEmptyDefault the value of {@code DEFAULT ... ON EMPTY}, or null
-     * @param onError the {@code ON ERROR} behavior, or null
-     * @param onErrorDefault the value of {@code DEFAULT ... ON ERROR}, or null
+     * @param onEmpty the {@code ON EMPTY} behavior ({@code ERROR}, {@code NULL} or {@code DEFAULT}), or null
+     * @param onError the {@code ON ERROR} behavior ({@code ERROR}, {@code NULL} or {@code DEFAULT}), or null
+     * @throws IllegalArgumentException for a behavior {@code JSON_VALUE} doesn't take (SQL:2023 §6.28 Format)
      */
-    public ExprJsonValue(@NotNull Expr input, @NotNull String path, @NotNull List<JsonPassing> passing, @Nullable DataType returning, @Nullable JsonBehavior onEmpty, @Nullable Expr onEmptyDefault, @Nullable JsonBehavior onError, @Nullable Expr onErrorDefault) {
+    public ExprJsonValue(@NotNull Expr input, @NotNull String path, @NotNull List<JsonPassing> passing, @Nullable DataType returning, @Nullable JsonBehavior onEmpty, @Nullable JsonBehavior onError) {
+        JsonBehavior.check(onEmpty, "JSON_VALUE ... ON EMPTY", JsonBehavior.ERROR, JsonBehavior.NULL, JsonBehavior.DEFAULT);
+        JsonBehavior.check(onError, "JSON_VALUE ... ON ERROR", JsonBehavior.ERROR, JsonBehavior.NULL, JsonBehavior.DEFAULT);
         this.input = input;
         this.path = path;
         this.passing = passing;
         this.returning = returning;
         this.onEmpty = onEmpty;
-        this.onEmptyDefault = onEmptyDefault;
         this.onError = onError;
-        this.onErrorDefault = onErrorDefault;
     }
 
     @Override
@@ -77,8 +70,8 @@ public final class ExprJsonValue extends Expr {
         kids.add(input);
         kids.addAll(passing);
         if (returning != null) kids.add(returning);
-        if (onEmptyDefault != null) kids.add(onEmptyDefault);
-        if (onErrorDefault != null) kids.add(onErrorDefault);
+        if (onEmpty != null && onEmpty.getValue() != null) kids.add(onEmpty.getValue());
+        if (onError != null && onError.getValue() != null) kids.add(onError.getValue());
         return kids;
     }
 
@@ -130,10 +123,6 @@ public final class ExprJsonValue extends Expr {
     /**
      * @return the value of {@code DEFAULT ... ON EMPTY}, or null
      */
-    @Nullable
-    public Expr getOnEmptyDefault() {
-        return this.onEmptyDefault;
-    }
 
     /**
      * @return the {@code ON ERROR} behavior, or null
@@ -146,8 +135,4 @@ public final class ExprJsonValue extends Expr {
     /**
      * @return the value of {@code DEFAULT ... ON ERROR}, or null
      */
-    @Nullable
-    public Expr getOnErrorDefault() {
-        return this.onErrorDefault;
-    }
 }

@@ -62,6 +62,7 @@ import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.ExprVariant
 import org.partiql.ast.expr.ExprWindow
 import org.partiql.ast.expr.ExprWindowFunction
+import org.partiql.ast.expr.JsonBehavior
 import org.partiql.ast.expr.JsonPassing
 import org.partiql.ast.expr.PathStep
 import org.partiql.ast.graph.GraphMatch
@@ -468,14 +469,22 @@ public abstract class AstRewriter<C> : AstVisitor<AstNode, C>() {
         return if (value !== node.value) JsonPassing(value, node.isFormatJson, node.name) else node
     }
 
+    /** A behavior with its `DEFAULT` value rewritten, or the same behavior when the value doesn't change. */
+    @Suppress("DEPRECATION")
+    private fun rewriteBehavior(behavior: JsonBehavior?, ctx: C): JsonBehavior? {
+        val value = behavior?.value ?: return behavior
+        val rewritten = visitExpr(value, ctx) as Expr
+        return if (rewritten !== value) JsonBehavior.DEFAULT(rewritten) else behavior
+    }
+
     @Suppress("DEPRECATION")
     override fun visitExprJsonValue(node: ExprJsonValue, ctx: C): AstNode {
         val input = visitExpr(node.input, ctx) as Expr
         val passing = rewritePassing(node.passing, ctx)
-        val onEmptyDefault = node.onEmptyDefault?.let { visitExpr(it, ctx) as Expr }
-        val onErrorDefault = node.onErrorDefault?.let { visitExpr(it, ctx) as Expr }
-        return if (input !== node.input || passing !== node.passing || onEmptyDefault !== node.onEmptyDefault || onErrorDefault !== node.onErrorDefault) {
-            ExprJsonValue(input, node.path, passing, node.returning, node.onEmpty, onEmptyDefault, node.onError, onErrorDefault)
+        val onEmpty = rewriteBehavior(node.onEmpty, ctx)
+        val onError = rewriteBehavior(node.onError, ctx)
+        return if (input !== node.input || passing !== node.passing || onEmpty !== node.onEmpty || onError !== node.onError) {
+            ExprJsonValue(input, node.path, passing, node.returning, onEmpty, onError)
         } else {
             node
         }

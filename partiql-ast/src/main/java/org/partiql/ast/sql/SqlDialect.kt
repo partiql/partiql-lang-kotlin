@@ -782,14 +782,15 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     /** An `ON EMPTY` or `ON ERROR` behavior, such as `DEFAULT 0 ON EMPTY` or `EMPTY ARRAY ON ERROR`. */
     @Suppress("DEPRECATION")
-    private fun jsonBehavior(behavior: JsonBehavior?, default: Expr?, on: String, tail: SqlBlock): SqlBlock {
+    private fun jsonBehavior(behavior: JsonBehavior?, on: String, tail: SqlBlock): SqlBlock {
         if (behavior == null) return tail
-        var t = tail
-        t = when (behavior.code()) {
-            JsonBehavior.DEFAULT -> visitExprWrapped(default!!, t concat " DEFAULT ")
-            JsonBehavior.EMPTY_ARRAY -> t concat " EMPTY ARRAY"
-            JsonBehavior.EMPTY_OBJECT -> t concat " EMPTY OBJECT"
-            else -> t concat " ${behavior.name()}"
+        val t = when (behavior.code()) {
+            JsonBehavior.DEFAULT -> visitExprWrapped(requireNotNull(behavior.value) { "DEFAULT has a value" }, tail concat " DEFAULT ")
+            JsonBehavior.EMPTY_ARRAY -> tail concat " EMPTY ARRAY"
+            JsonBehavior.EMPTY_OBJECT -> tail concat " EMPTY OBJECT"
+            JsonBehavior.ERROR, JsonBehavior.NULL, JsonBehavior.TRUE, JsonBehavior.FALSE, JsonBehavior.UNKNOWN ->
+                tail concat " ${behavior.name()}"
+            else -> error("Unknown JsonBehavior code ${behavior.code()}")
         }
         return t concat " ON $on"
     }
@@ -798,8 +799,8 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
     override fun visitExprJsonValue(node: ExprJsonValue, tail: SqlBlock): SqlBlock {
         var t = jsonApiCommon(node.input, node.path, node.passing, tail concat "JSON_VALUE(")
         node.returning?.let { t = visitDataType(it, t concat " RETURNING ") }
-        t = jsonBehavior(node.onEmpty, node.onEmptyDefault, "EMPTY", t)
-        t = jsonBehavior(node.onError, node.onErrorDefault, "ERROR", t)
+        t = jsonBehavior(node.onEmpty, "EMPTY", t)
+        t = jsonBehavior(node.onError, "ERROR", t)
         return t concat ")"
     }
 
@@ -811,19 +812,26 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
             t = t concat when (it.code()) {
                 JsonWrapper.WITHOUT -> " WITHOUT ARRAY WRAPPER"
                 JsonWrapper.CONDITIONAL -> " WITH CONDITIONAL ARRAY WRAPPER"
-                else -> " WITH UNCONDITIONAL ARRAY WRAPPER"
+                JsonWrapper.UNCONDITIONAL -> " WITH UNCONDITIONAL ARRAY WRAPPER"
+                else -> error("Unknown JsonWrapper code ${it.code()}")
             }
         }
-        node.quotes?.let { t = t concat (if (it.code() == JsonQuotes.OMIT) " OMIT QUOTES" else " KEEP QUOTES") }
-        t = jsonBehavior(node.onEmpty, null, "EMPTY", t)
-        t = jsonBehavior(node.onError, null, "ERROR", t)
+        node.quotes?.let {
+            t = t concat when (it.code()) {
+                JsonQuotes.OMIT -> " OMIT QUOTES"
+                JsonQuotes.KEEP -> " KEEP QUOTES"
+                else -> error("Unknown JsonQuotes code ${it.code()}")
+            }
+        }
+        t = jsonBehavior(node.onEmpty, "EMPTY", t)
+        t = jsonBehavior(node.onError, "ERROR", t)
         return t concat ")"
     }
 
     @Suppress("DEPRECATION")
     override fun visitExprJsonExists(node: ExprJsonExists, tail: SqlBlock): SqlBlock {
         var t = jsonApiCommon(node.input, node.path, node.passing, tail concat "JSON_EXISTS(")
-        t = jsonBehavior(node.onError, null, "ERROR", t)
+        t = jsonBehavior(node.onError, "ERROR", t)
         return t concat ")"
     }
 

@@ -133,7 +133,7 @@ class ErrorMessageFormatterTest {
     @Test
     fun `formats an invalid SQL JSON path`() {
         listOf(
-            mapOf("REASON" to "Unexpected ']'", "OFFSET" to 7L) to "e: [semantic] Invalid SQL/JSON path at offset 7: Unexpected ']'.",
+            mapOf("REASON" to "Unexpected ']'", "OFFSET" to 7L) to "e: [semantic] Invalid SQL/JSON path at character 8 of the path: Unexpected ']'.",
             emptyMap<String, Any>() to "e: [semantic] Invalid SQL/JSON path.",
         ).forEach { (properties, expected) ->
             val error = PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, properties)

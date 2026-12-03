@@ -36,6 +36,7 @@ internal object FunctionUtils {
     val OP_JSON_QUERY_RETURNING: String = hide("json_query_returning")
     val OP_JSON_EXISTS: String = hide("json_exists")
     val OP_JSON_PATH_CHECK: String = hide("json_path_check")
+    val OP_JSON_VALUE_DEFAULT: String = hide("json_value_default")
 
     /** The hidden functions that the JSON query operators lower to; each takes its input first. */
     val JSON_QUERY_FUNCTIONS: Set<String> = setOf(OP_JSON_VALUE, OP_JSON_QUERY, OP_JSON_QUERY_RETURNING, OP_JSON_EXISTS)

@@ -75,9 +75,7 @@ internal object NumberUtils {
             val plain = shortest.toPlainString()
             return sign + if (plain.contains('.')) plain else "$plain.0"
         }
-        val digits = shortest.unscaledValue().toString()
-        val exponent = digits.length - 1 - shortest.scale()
-        return "$sign${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
+        return sign + scientific(shortest)
     }
 
     /**
@@ -88,11 +86,14 @@ internal object NumberUtils {
      */
     internal fun approximateLiteral(value: Double): String {
         if (value == 0.0) return "0E0"
-        val shortest = decimalOf(Math.abs(value))
-        val digits = shortest.unscaledValue().toString()
-        val exponent = digits.length - 1 - shortest.scale()
-        val sign = if (value < 0) "-" else ""
-        return "$sign${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
+        return (if (value < 0) "-" else "") + scientific(decimalOf(Math.abs(value)))
+    }
+
+    /** A positive decimal as one digit, a period, at least one more digit and an exponent: `1.0E23`, `1.5E-4`. */
+    private fun scientific(d: BigDecimal): String {
+        val digits = d.unscaledValue().toString()
+        val exponent = digits.length - 1 - d.scale()
+        return "${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
     }
 
     /**

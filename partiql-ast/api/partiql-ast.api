@@ -55,29 +55,15 @@ public final class org/partiql/ast/Ast {
 	public static final fun exprExtract (Lorg/partiql/ast/DatetimeField;Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprExtract;
 	public static final fun exprInCollection (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprInCollection;
 	public static final fun exprIsType (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/DataType;Z)Lorg/partiql/ast/expr/ExprIsType;
-	public static final fun exprJsonExists (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;)Lorg/partiql/ast/expr/ExprJsonExists;
-	public static final fun exprJsonExists (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;)Lorg/partiql/ast/expr/ExprJsonExists;
 	public static final fun exprJsonExists (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonExists;
 	public static synthetic fun exprJsonExists$default (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/expr/JsonBehavior;ILjava/lang/Object;)Lorg/partiql/ast/expr/ExprJsonExists;
 	public static final fun exprJsonParse (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonParse;
 	public static final fun exprJsonParse (Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprJsonParse;
 	public static synthetic fun exprJsonParse$default (Lorg/partiql/ast/expr/Expr;ZILjava/lang/Object;)Lorg/partiql/ast/expr/ExprJsonParse;
-	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;)Lorg/partiql/ast/expr/ExprJsonQuery;
-	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;)Lorg/partiql/ast/expr/ExprJsonQuery;
-	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;)Lorg/partiql/ast/expr/ExprJsonQuery;
-	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonWrapper;)Lorg/partiql/ast/expr/ExprJsonQuery;
-	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonWrapper;Lorg/partiql/ast/expr/JsonQuotes;)Lorg/partiql/ast/expr/ExprJsonQuery;
-	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonWrapper;Lorg/partiql/ast/expr/JsonQuotes;Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonQuery;
 	public static final fun exprJsonQuery (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonWrapper;Lorg/partiql/ast/expr/JsonQuotes;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonQuery;
 	public static synthetic fun exprJsonQuery$default (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonWrapper;Lorg/partiql/ast/expr/JsonQuotes;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/JsonBehavior;ILjava/lang/Object;)Lorg/partiql/ast/expr/ExprJsonQuery;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonValue;
-	public static synthetic fun exprJsonValue$default (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;ILjava/lang/Object;)Lorg/partiql/ast/expr/ExprJsonValue;
+	public static final fun exprJsonValue (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonValue;
+	public static synthetic fun exprJsonValue$default (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/JsonBehavior;ILjava/lang/Object;)Lorg/partiql/ast/expr/ExprJsonValue;
 	public static final fun exprLike (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprLike;
 	public static final fun exprLike (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Z)Lorg/partiql/ast/expr/ExprLike;
 	public static synthetic fun exprLike$default (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/Expr;ZILjava/lang/Object;)Lorg/partiql/ast/expr/ExprLike;
@@ -191,9 +177,7 @@ public final class org/partiql/ast/Ast {
 	public static final fun insertSourceExpr (Ljava/util/List;Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/dml/InsertSource$FromExpr;
 	public static final fun insertSourceExpr (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/dml/InsertSource$FromExpr;
 	public static synthetic fun insertSourceExpr$default (Ljava/util/List;Lorg/partiql/ast/expr/Expr;ILjava/lang/Object;)Lorg/partiql/ast/dml/InsertSource$FromExpr;
-	public static final fun jsonPassing (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/Identifier$Simple;)Lorg/partiql/ast/expr/JsonPassing;
-	public static final fun jsonPassing (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/Identifier$Simple;Z)Lorg/partiql/ast/expr/JsonPassing;
-	public static synthetic fun jsonPassing$default (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/Identifier$Simple;ZILjava/lang/Object;)Lorg/partiql/ast/expr/JsonPassing;
+	public static final fun jsonPassing (Lorg/partiql/ast/expr/Expr;ZLorg/partiql/ast/Identifier$Simple;)Lorg/partiql/ast/expr/JsonPassing;
 	public static final fun keyValue (Ljava/lang/String;Ljava/lang/String;)Lorg/partiql/ast/ddl/KeyValue;
 	public static final fun let (Ljava/util/List;)Lorg/partiql/ast/Let;
 	public static final fun letBinding (Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/Identifier$Simple;)Lorg/partiql/ast/Let$Binding;
@@ -2726,16 +2710,14 @@ public class org/partiql/ast/expr/ExprJsonQuery$Builder {
 }
 
 public final class org/partiql/ast/expr/ExprJsonValue : org/partiql/ast/expr/Expr {
-	public fun <init> (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/Expr;)V
+	public fun <init> (Lorg/partiql/ast/expr/Expr;Ljava/lang/String;Ljava/util/List;Lorg/partiql/ast/DataType;Lorg/partiql/ast/expr/JsonBehavior;Lorg/partiql/ast/expr/JsonBehavior;)V
 	public fun accept (Lorg/partiql/ast/AstVisitor;Ljava/lang/Object;)Ljava/lang/Object;
 	public static fun builder ()Lorg/partiql/ast/expr/ExprJsonValue$Builder;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getChildren ()Ljava/util/List;
 	public fun getInput ()Lorg/partiql/ast/expr/Expr;
 	public fun getOnEmpty ()Lorg/partiql/ast/expr/JsonBehavior;
-	public fun getOnEmptyDefault ()Lorg/partiql/ast/expr/Expr;
 	public fun getOnError ()Lorg/partiql/ast/expr/JsonBehavior;
-	public fun getOnErrorDefault ()Lorg/partiql/ast/expr/Expr;
 	public fun getPassing ()Ljava/util/List;
 	public fun getPath ()Ljava/lang/String;
 	public fun getReturning ()Lorg/partiql/ast/DataType;
@@ -2746,9 +2728,7 @@ public class org/partiql/ast/expr/ExprJsonValue$Builder {
 	public fun build ()Lorg/partiql/ast/expr/ExprJsonValue;
 	public fun input (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
 	public fun onEmpty (Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
-	public fun onEmptyDefault (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
 	public fun onError (Lorg/partiql/ast/expr/JsonBehavior;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
-	public fun onErrorDefault (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
 	public fun passing (Ljava/util/List;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
 	public fun path (Ljava/lang/String;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
 	public fun returning (Lorg/partiql/ast/DataType;)Lorg/partiql/ast/expr/ExprJsonValue$Builder;
@@ -3296,7 +3276,7 @@ public final class org/partiql/ast/expr/JsonBehavior : org/partiql/ast/AstEnum {
 	public static final field NULL I
 	public static final field TRUE I
 	public static final field UNKNOWN I
-	public static fun DEFAULT ()Lorg/partiql/ast/expr/JsonBehavior;
+	public static fun DEFAULT (Lorg/partiql/ast/expr/Expr;)Lorg/partiql/ast/expr/JsonBehavior;
 	public static fun EMPTY_ARRAY ()Lorg/partiql/ast/expr/JsonBehavior;
 	public static fun EMPTY_OBJECT ()Lorg/partiql/ast/expr/JsonBehavior;
 	public static fun ERROR ()Lorg/partiql/ast/expr/JsonBehavior;
@@ -3308,6 +3288,7 @@ public final class org/partiql/ast/expr/JsonBehavior : org/partiql/ast/AstEnum {
 	public fun code ()I
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getChildren ()Ljava/util/List;
+	public fun getValue ()Lorg/partiql/ast/expr/Expr;
 	public fun hashCode ()I
 	public fun name ()Ljava/lang/String;
 }

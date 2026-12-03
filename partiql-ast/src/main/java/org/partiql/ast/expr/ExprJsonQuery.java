@@ -57,8 +57,16 @@ public final class ExprJsonQuery extends Expr {
      * @param quotes the quotes behavior, or null
      * @param onEmpty the {@code ON EMPTY} behavior, or null
      * @param onError the {@code ON ERROR} behavior, or null
+     * @throws IllegalArgumentException for a behavior {@code JSON_QUERY} doesn't take ({@code ERROR}, {@code NULL},
+     * {@code EMPTY ARRAY} and {@code EMPTY OBJECT}), or a quotes behavior with {@code WITH ... WRAPPER}
+     * (SQL:2023 §6.35 Format and SR 8)
      */
     public ExprJsonQuery(@NotNull Expr input, @NotNull String path, @NotNull List<JsonPassing> passing, @Nullable DataType returning, @Nullable JsonWrapper wrapper, @Nullable JsonQuotes quotes, @Nullable JsonBehavior onEmpty, @Nullable JsonBehavior onError) {
+        JsonBehavior.check(onEmpty, "JSON_QUERY ... ON EMPTY", JsonBehavior.ERROR, JsonBehavior.NULL, JsonBehavior.EMPTY_ARRAY, JsonBehavior.EMPTY_OBJECT);
+        JsonBehavior.check(onError, "JSON_QUERY ... ON ERROR", JsonBehavior.ERROR, JsonBehavior.NULL, JsonBehavior.EMPTY_ARRAY, JsonBehavior.EMPTY_OBJECT);
+        if (quotes != null && wrapper != null && wrapper.code() != JsonWrapper.WITHOUT) {
+            throw new IllegalArgumentException("JSON_QUERY can't have a quotes behavior with WITH ... WRAPPER");
+        }
         this.input = input;
         this.path = path;
         this.passing = passing;

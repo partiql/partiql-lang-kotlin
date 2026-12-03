@@ -6,7 +6,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.partiql.ast.AstNode;
 import org.partiql.ast.AstVisitor;
-import org.partiql.ast.DataType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,9 +38,12 @@ public final class ExprJsonExists extends Expr {
      * @param input the context item: a string that holds JSON text, or a value of type JSON
      * @param path the path string, in the SQL/JSON path language
      * @param passing the {@code PASSING} arguments, in order
-     * @param onError the {@code ON ERROR} behavior, or null
+     * @param onError the {@code ON ERROR} behavior ({@code TRUE}, {@code FALSE}, {@code UNKNOWN} or {@code ERROR}), or
+     * null
+     * @throws IllegalArgumentException for a behavior {@code JSON_EXISTS} doesn't take (SQL:2023 §8.23 Format)
      */
     public ExprJsonExists(@NotNull Expr input, @NotNull String path, @NotNull List<JsonPassing> passing, @Nullable JsonBehavior onError) {
+        JsonBehavior.check(onError, "JSON_EXISTS ... ON ERROR", JsonBehavior.TRUE, JsonBehavior.FALSE, JsonBehavior.UNKNOWN, JsonBehavior.ERROR);
         this.input = input;
         this.path = path;
         this.passing = passing;

@@ -132,35 +132,6 @@ internal class JsonPathMethods(private val check: (Long) -> Unit) {
     }
 }
 
-/**
- * The item methods' conversions, which follow SQL:2023's `CAST` (Subclause 6.13) as the class KDoc of [JsonPathMethods]
- * says, for the query operators: `JSON_VALUE ... RETURNING` casts an item the same way (Subclause 9.48), so `.integer()`
- * and `RETURNING INT` agree. Each raises a [PathFailure] with the SQLSTATE of a failed cast.
- */
-internal object JsonItemConversions {
-    /** `CAST(v AS DOUBLE PRECISION)`, [v] an SQL number or string. */
-    fun toDouble(v: Datum): Datum = org.partiql.spi.internal.value.json.path.toDouble(v)
-
-    /** `CAST(v AS INTEGER)` or `CAST(v AS BIGINT)`, by [type]; [v] an SQL number or string. */
-    fun toInteger(v: Datum, type: PType): Datum = org.partiql.spi.internal.value.json.path.toInteger(v, type)
-
-    /** `CAST(v AS DECIMAL(p, s))`; [v] an SQL number or string. */
-    fun toDecimal(v: Datum, precision: Int?, scale: Int?): Datum = org.partiql.spi.internal.value.json.path.toDecimal(v, precision, scale)
-
-    /** `CAST(item AS BOOLEAN)`; [item] an SQL/JSON boolean or string. */
-    fun toBoolean(item: Datum): Datum = org.partiql.spi.internal.value.json.path.toBoolean(item)
-
-    /** `CAST(item AS VARCHAR)`'s text (Subclause 6.13 GR 12); [item] an SQL/JSON string, number or boolean. */
-    fun toText(item: Datum): String = org.partiql.spi.internal.value.json.path.toText(item)
-
-    /** `CAST(s AS DATE)`. */
-    fun toDate(s: String): Datum = org.partiql.spi.internal.value.json.path.toDate(s)
-
-    /** `CAST(item AS TIME/TIMESTAMP [WITH TIME ZONE] (precision))`; [item] an SQL/JSON string. */
-    fun toDatetime(item: Datum, kind: DatetimeKind, precision: Int?): Datum =
-        org.partiql.spi.internal.value.json.path.toDatetime(item, kind, precision)
-}
-
 /** GR 11g.ii.6.C.I: the name of an item's kind. */
 private fun typeName(item: Datum): String = when (item.jsonKind) {
     JsonKind.NULL -> "null"
@@ -317,14 +288,11 @@ private fun toText(item: Datum): String {
             PType.INTEGER -> return v.int.toString()
             PType.BIGINT -> return v.long.toString()
             PType.DECIMAL -> return v.bigDecimal.toPlainString()
-            PType.DOUBLE -> return approximateLiteral(v.double)
+            PType.DOUBLE -> return NumberUtils.approximateLiteral(v.double)
         }
     }
     throw PathFailure(JsonPathSqlState.NON_STRING_ITEM, ".string() on ${kind(item)}")
 }
-
-/** Subclause 6.13 General Rule 12b: `0E0`, or the shortest `d.dddE±n` that reads back as [d]. */
-private fun approximateLiteral(d: Double): String = NumberUtils.approximateLiteral(d)
 
 /** `CEILING(x)` and `FLOOR(x)`: an exact number keeps its type with scale 0; a double stays a double. */
 private fun round(v: Datum, mode: RoundingMode): Datum = when (v.type.code()) {

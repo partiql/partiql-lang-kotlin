@@ -2014,15 +2014,15 @@ internal class PartiQLParserDefault : PartiQLParser {
 
         @Suppress("DEPRECATION")
         private fun jsonPassingOf(ctx: GeneratedParser.JsonPassingContext) = translate(ctx) {
-            jsonPassing(visitExpr(ctx.expr()), visitSymbolPrimitive(ctx.symbolPrimitive()), ctx.format != null)
+            jsonPassing(visitExpr(ctx.expr()), ctx.format != null, visitSymbolPrimitive(ctx.symbolPrimitive()))
         }
 
         @Suppress("DEPRECATION")
-        private fun jsonValueBehaviorOf(ctx: GeneratedParser.JsonValueBehaviorContext?): Pair<JsonBehavior?, Expr?> = when {
-            ctx == null -> null to null
-            ctx.ERROR() != null -> JsonBehavior.ERROR() to null
-            ctx.NULL() != null -> JsonBehavior.NULL() to null
-            else -> JsonBehavior.DEFAULT() to visitExpr(ctx.expr())
+        private fun jsonValueBehaviorOf(ctx: GeneratedParser.JsonValueBehaviorContext?): JsonBehavior? = when {
+            ctx == null -> null
+            ctx.ERROR() != null -> JsonBehavior.ERROR()
+            ctx.NULL() != null -> JsonBehavior.NULL()
+            else -> JsonBehavior.DEFAULT(visitExpr(ctx.expr()))
         }
 
         @Suppress("DEPRECATION")
@@ -2038,17 +2038,13 @@ internal class PartiQLParserDefault : PartiQLParser {
         override fun visitJsonValue(ctx: GeneratedParser.JsonValueContext) = translate(ctx) {
             val common = ctx.jsonApiCommon()
             val returning = ctx.type()?.let { visitAs<DataType>(it).also { t -> isValidTypeParameterOrReport(t, it) } }
-            val (onEmpty, onEmptyDefault) = jsonValueBehaviorOf(ctx.onEmpty)
-            val (onError, onErrorDefault) = jsonValueBehaviorOf(ctx.onError)
             exprJsonValue(
                 visitExpr(common.input),
                 common.path.getStringValue(),
                 common.jsonPassing().map { jsonPassingOf(it) },
                 returning,
-                onEmpty,
-                onEmptyDefault,
-                onError,
-                onErrorDefault,
+                jsonValueBehaviorOf(ctx.onEmpty),
+                jsonValueBehaviorOf(ctx.onError),
             )
         }
 

@@ -267,6 +267,13 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             }
         }
 
+        /** True for `JSON_QUERY` without `RETURNING`, with `OMIT QUOTES`, of an input declared `JSON`. */
+        fun isOmitQuotesOfJson(id: Identifier, args: List<Rex>): Boolean {
+            if (id.hasQualifier() || id.getIdentifier().getText() != FunctionUtils.OP_JSON_QUERY) return false
+            val quotes = (args.getOrNull(6)?.op as? Rex.Op.Lit)?.value ?: return false
+            return args[0].type.code() == PType.JSON && quotes.type.code() == PType.STRING && quotes.string == "OMIT"
+        }
+
         /** The types `JSON(...)` accepts for its text. */
         private val JSON_TEXT_TYPES: List<PType> = listOf(PType.character(), PType.varchar(), PType.clob(), PType.string())
     }
@@ -1461,6 +1468,10 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // Type the arguments
             val args = node.args.map { visitRex(it, null) }
             val argTypes = args.map { it.type }
+            if (isOmitQuotesOfJson(node.identifier, args)) {
+                // §6.35 SR 3: OMIT QUOTES needs a string result, and without RETURNING a JSON input gives JSON (SR 1).
+                return errorRexAndReport(_listener, PErrors.typeUnexpected(null, argTypes[0], JSON_TEXT_TYPES, Severity.ERROR()))
+            }
             return when (val resolution = env.resolveFn(node.identifier, args)) {
                 is ScalarRoutineResolution.Success -> visitRex(resolution.rex, null)
                 ScalarRoutineResolution.NotFound -> errorRexAndReport(

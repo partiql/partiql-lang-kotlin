@@ -218,7 +218,8 @@ object ErrorMessageFormatter {
     private fun invalidJsonPath(error: PError): String {
         val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
         val reason = error.getOrNull("REASON", String::class.java)
-        val offsetStr = prepare(offset?.toString(), " at offset ")
+        // OFFSET counts from 0; a person counts characters from 1.
+        val offsetStr = prepare(offset?.let { (it.toLong() + 1).toString() }, " at character ", " of the path")
         val reasonStr = prepare(reason, ": ")
         return "Invalid SQL/JSON path$offsetStr$reasonStr."
     }
@@ -258,7 +259,7 @@ object ErrorMessageFormatter {
             true -> ""
             false -> " Expected types: ${expectedTypes.map { it.withoutLength() }}."
         }
-        val actualTypeStr = prepare(actualType.toString(), " Received: ", ".")
+        val actualTypeStr = prepare(actualType?.toString(), " Received: ", ".")
         return "Type mismatch.$expectedTypesStr$actualTypeStr"
     }
 

@@ -53,8 +53,8 @@ class PartiQLParserJsonQueryOperatorTests {
         "json_value(p FORMAT JSON, 'lax \$.a[\$i]' PASSING 1 AS i RETURNING INT DEFAULT 0 ON EMPTY NULL ON ERROR)",
         query(
             exprJsonValue(
-                p(), "lax \$.a[\$i]", listOf(jsonPassing(exprLit(intNum(1)), regular("i"))), DataType.INT(),
-                JsonBehavior.DEFAULT(), exprLit(intNum(0)), JsonBehavior.NULL(), null,
+                p(), "lax \$.a[\$i]", listOf(jsonPassing(exprLit(intNum(1)), false, regular("i"))), DataType.INT(),
+                JsonBehavior.DEFAULT(exprLit(intNum(0))), JsonBehavior.NULL(),
             )
         )
     )
@@ -64,7 +64,7 @@ class PartiQLParserJsonQueryOperatorTests {
         "JSON_QUERY(p, 'lax \$.a' PASSING p FORMAT JSON AS \"Q\" RETURNING STRING FORMAT JSON OMIT QUOTES ON SCALAR STRING EMPTY ARRAY ON EMPTY EMPTY OBJECT ON ERROR)",
         query(
             exprJsonQuery(
-                p(), "lax \$.a", listOf(jsonPassing(p(), delimited("Q"), formatJson = true)), DataType.STRING(),
+                p(), "lax \$.a", listOf(jsonPassing(p(), true, delimited("Q"))), DataType.STRING(),
                 null, JsonQuotes.OMIT(), JsonBehavior.EMPTY_ARRAY(), JsonBehavior.EMPTY_OBJECT(),
             )
         )
@@ -101,6 +101,17 @@ class PartiQLParserJsonQueryOperatorTests {
             "JSON_QUERY(p, 'strict \$.a' WITH CONDITIONAL ARRAY WRAPPER NULL ON EMPTY EMPTY ARRAY ON ERROR)",
             "JSON_QUERY(p, 'lax \$.a' RETURNING VARCHAR(10) KEEP QUOTES)",
             "JSON_EXISTS(p, 'lax \$.a ? (@ == \"it''s\")' UNKNOWN ON ERROR)",
+            // Every clause value.
+            "JSON_VALUE(p, 'lax \$' NULL ON EMPTY DEFAULT -1 ON ERROR)",
+            "JSON_VALUE(p, 'lax \$' ERROR ON EMPTY NULL ON ERROR)",
+            "JSON_VALUE(p, 'lax \$' DEFAULT x || 'y' ON EMPTY DEFAULT NULL ON ERROR)",
+            "JSON_QUERY(p, 'lax \$' WITHOUT WRAPPER OMIT QUOTES ON SCALAR STRING ERROR ON EMPTY EMPTY OBJECT ON ERROR)",
+            "JSON_QUERY(p, 'lax \$' WITH UNCONDITIONAL ARRAY WRAPPER EMPTY OBJECT ON EMPTY NULL ON ERROR)",
+            "JSON_QUERY(p, 'lax \$' PASSING x AS a, y FORMAT JSON AS b RETURNING CLOB(5) EMPTY ARRAY ON EMPTY ERROR ON ERROR)",
+            "JSON_EXISTS(p, 'lax \$' TRUE ON ERROR)",
+            "JSON_EXISTS(p, 'lax \$' FALSE ON ERROR)",
+            "JSON_EXISTS(p, 'lax \$' ERROR ON ERROR)",
+            "JSON_EXISTS(p, 'lax \$' PASSING 1 AS a)",
         ]
     )
     fun printsBackToTheSameAst(input: String) {

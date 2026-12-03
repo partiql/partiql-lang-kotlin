@@ -1,5 +1,5 @@
 kind: Added
-body: Added `PError.INVALID_JSON_PATH`, the compile error for a path string of `JSON_VALUE`, `JSON_QUERY` or `JSON_EXISTS` that isn't a valid SQL/JSON path.
+body: '**EXPERIMENTAL**: Added `PError.INVALID_JSON_PATH`, the compile error for an invalid SQL/JSON path.'
 time: 2026-12-02T20:01:00.000000-08:00
 custom:
     Author: XuechunHHH

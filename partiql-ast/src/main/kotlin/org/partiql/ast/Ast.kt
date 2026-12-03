@@ -297,23 +297,29 @@ public object Ast {
         return ExprJsonParse(value, uniqueKeys)
     }
 
+    /**
+     * `JSON_VALUE` (SQL:2023 §6.28). A null clause is SQL:2023's default.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
     @Suppress("DEPRECATION")
     @JvmStatic
-    @JvmOverloads
     public fun exprJsonValue(
         input: Expr,
         path: String,
         passing: List<JsonPassing> = emptyList(),
         returning: DataType? = null,
         onEmpty: JsonBehavior? = null,
-        onEmptyDefault: Expr? = null,
         onError: JsonBehavior? = null,
-        onErrorDefault: Expr? = null,
-    ): ExprJsonValue = ExprJsonValue(input, path, passing, returning, onEmpty, onEmptyDefault, onError, onErrorDefault)
+    ): ExprJsonValue = ExprJsonValue(input, path, passing, returning, onEmpty, onError)
 
+    /**
+     * `JSON_QUERY` (SQL:2023 §6.35). A null clause is SQL:2023's default.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
     @Suppress("DEPRECATION")
     @JvmStatic
-    @JvmOverloads
     public fun exprJsonQuery(
         input: Expr,
         path: String,
@@ -325,9 +331,13 @@ public object Ast {
         onError: JsonBehavior? = null,
     ): ExprJsonQuery = ExprJsonQuery(input, path, passing, returning, wrapper, quotes, onEmpty, onError)
 
+    /**
+     * `JSON_EXISTS` (SQL:2023 §8.23). A null `ON ERROR` is `FALSE ON ERROR`.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
     @Suppress("DEPRECATION")
     @JvmStatic
-    @JvmOverloads
     public fun exprJsonExists(
         input: Expr,
         path: String,
@@ -335,10 +345,14 @@ public object Ast {
         onError: JsonBehavior? = null,
     ): ExprJsonExists = ExprJsonExists(input, path, passing, onError)
 
+    /**
+     * A `PASSING` argument: `value [FORMAT JSON] AS name`, in the order SQL writes it.
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated("This feature is experimental and is subject to change.")
     @Suppress("DEPRECATION")
     @JvmStatic
-    @JvmOverloads
-    public fun jsonPassing(value: Expr, name: Identifier.Simple, formatJson: Boolean = false): JsonPassing =
+    public fun jsonPassing(value: Expr, formatJson: Boolean, name: Identifier.Simple): JsonPassing =
         JsonPassing(value, formatJson, name)
 
     @JvmStatic

@@ -38,4 +38,16 @@ class DatumString implements Datum {
                 ", _value='" + _value + '\'' +
                 '}';
     }
+
+    /**
+     * The first {@code n} characters of {@code value}, counted as code points, so a supplementary character, such as
+     * an emoji, counts once and is never split.
+     */
+    @NotNull
+    static String firstCodePoints(@NotNull String value, int n) {
+        if (value.length() <= n || value.codePointCount(0, value.length()) <= n) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, n));
+    }
 }
