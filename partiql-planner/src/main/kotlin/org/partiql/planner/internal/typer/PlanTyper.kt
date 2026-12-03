@@ -400,6 +400,10 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          * root's type is only known at runtime, the root is wrapped in the hidden `path_wildcard_check`, which raises
          * FEATURE_NOT_SUPPORTED for a value of type JSON (see [JSON_PATH_STEP]) and returns any other value unchanged.
          * A root typed JSON is rejected at compile time instead, and any other root type is left as it is.
+         *
+         * So the public plan of such a query has one more call than before, even when no value is JSON at runtime; a
+         * plan consumer sees `path_wildcard_check(x)` as the scan's or unpivot's input. A public marker on the scan and
+         * the unpivot would let the evaluator do this check instead, but it would add public plan API.
          */
         private fun guardPathWildcard(rex: Rex, isPathWildcard: Boolean): Rex {
             if (!isPathWildcard || rex.type.code() != PType.DYNAMIC) return rex
