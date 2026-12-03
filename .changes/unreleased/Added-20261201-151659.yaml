@@ -1,5 +1,5 @@
 kind: Added
-body: 'Added support for recursive common table expressions (`WITH RECURSIVE`). Queries that violate the SQL:2023 restrictions on recursive queries report the new `PError.INVALID_RECURSIVE_QUERY`.'
+body: 'Added support for recursive common table expressions (`WITH RECURSIVE`) and the `PError.INVALID_RECURSIVE_QUERY` error code.'
 time: 2026-12-01T15:16:59.07094-08:00
 custom:
     Author: xd1313113
