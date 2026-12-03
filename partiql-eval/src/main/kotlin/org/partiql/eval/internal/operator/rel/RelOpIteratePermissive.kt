@@ -5,6 +5,7 @@ import org.partiql.eval.ExprRelation
 import org.partiql.eval.ExprValue
 import org.partiql.eval.Row
 import org.partiql.eval.internal.helpers.DatumUtils.lowerSafe
+import org.partiql.eval.internal.helpers.JsonValues
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 
@@ -25,7 +26,7 @@ internal class RelOpIteratePermissive(
                 r.iterator()
             }
             PType.ARRAY -> r.iterator()
-            else -> {
+            else -> if (JsonValues.isArray(r)) r.iterator() else {
                 isIndexable = false
                 iterator { yield(r) }
             }

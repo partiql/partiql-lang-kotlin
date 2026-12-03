@@ -1328,6 +1328,13 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             val root = visitRex(node.root, node.root.type)
             val key = visitRex(node.key, node.key.type)
 
+            // A path step on a value of type JSON is SQL:2023's simplified accessor (§6.36, the JSON type RFC's "Reading JSON
+            // with path steps"), which isn't implemented yet: a compile error, not a result the RFC doesn't give. The
+            // JSON query operators read members until then. A root whose type isn't known is checked at runtime.
+            if (root.type.code() == PType.JSON) {
+                return errorRexAndReport(_listener, PErrors.featureNotSupported("a path step on a value of type JSON (the simplified accessor)"))
+            }
+
             // If the root is DYNAMIC, we can't know at compile time whether it's a MAP or ARRAY; defer to runtime.
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
                 return Rex(CompilerType(PType.dynamic()), Rex.Op.Path.Index(root, key))
@@ -1371,6 +1378,13 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         override fun visitRexOpPathKey(node: Rex.Op.Path.Key, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
             val key = visitRex(node.key, node.key.type)
+
+            // A path step on a value of type JSON is SQL:2023's simplified accessor (§6.36, the JSON type RFC's "Reading JSON
+            // with path steps"), which isn't implemented yet: a compile error, not a result the RFC doesn't give. The
+            // JSON query operators read members until then. A root whose type isn't known is checked at runtime.
+            if (root.type.code() == PType.JSON) {
+                return errorRexAndReport(_listener, PErrors.featureNotSupported("a path step on a value of type JSON (the simplified accessor)"))
+            }
 
             // If the root is DYNAMIC, we can't know at compile time whether it's a MAP or STRUCT; defer to runtime.
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -1424,6 +1438,13 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
 
         override fun visitRexOpPathSymbol(node: Rex.Op.Path.Symbol, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
+
+            // A path step on a value of type JSON is SQL:2023's simplified accessor (§6.36, the JSON type RFC's "Reading JSON
+            // with path steps"), which isn't implemented yet: a compile error, not a result the RFC doesn't give. The
+            // JSON query operators read members until then. A root whose type isn't known is checked at runtime.
+            if (root.type.code() == PType.JSON) {
+                return errorRexAndReport(_listener, PErrors.featureNotSupported("a path step on a value of type JSON (the simplified accessor)"))
+            }
 
             // Check if Root is DYNAMIC
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -2086,6 +2107,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
     private fun getElementTypeForFromSource(fromSourceType: CompilerType): CompilerType = when (fromSourceType.code()) {
         PType.DYNAMIC -> CompilerType(PType.dynamic())
         PType.BAG, PType.ARRAY -> fromSourceType.typeParameter
+        // Each element of an SQL/JSON array is a value of type JSON, and a JSON value that isn't an array is its own
+        // single row, so both are JSON (JSON type RFC, "FROM: iterating an SQL/JSON array").
+        PType.JSON -> fromSourceType
         // TODO: Should we emit a warning?
         else -> fromSourceType
     }

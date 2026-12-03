@@ -2,6 +2,7 @@ package org.partiql.eval.internal.operator.rex
 
 import org.partiql.eval.Environment
 import org.partiql.eval.ExprValue
+import org.partiql.eval.internal.helpers.JsonValues
 import org.partiql.eval.internal.helpers.PErrors
 import org.partiql.eval.internal.helpers.ValueUtility.check
 import org.partiql.eval.internal.helpers.ValueUtility.checkStruct
@@ -18,6 +19,7 @@ internal class ExprPathKeyStruct(
     }
 
     fun evalWithInput(input: Datum, env: Environment): Datum {
+        JsonValues.rejectPathStep(input)
         val checkedRoot = input.checkStruct()
         val k = key.eval(env).check(PType.string())
         if (checkedRoot.isNull || k.isNull) {
