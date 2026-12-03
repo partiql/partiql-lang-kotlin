@@ -256,9 +256,12 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          * with the string types `JSON(...)` accepts, because the user wrote `JSON(...)`, not a call of a function.
          */
         fun typeMismatch(id: Identifier, argTypes: List<PType>, candidates: List<FnOverload>?): PError {
-            val isJsonParse = !id.hasQualifier() && id.getIdentifier().getText() in FunctionUtils.JSON_PARSE_FUNCTIONS
-            return if (isJsonParse) {
+            val name = if (id.hasQualifier()) null else id.getIdentifier().getText()
+            return if (name in FunctionUtils.JSON_PARSE_FUNCTIONS) {
                 PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES, Severity.ERROR())
+            } else if (name in FunctionUtils.JSON_QUERY_FUNCTIONS) {
+                // JSON_VALUE, JSON_QUERY and JSON_EXISTS take a string or a value of type JSON (SQL:2023 10.14 SR 1).
+                PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES + PType.json(), Severity.ERROR())
             } else {
                 PErrors.functionTypeMismatch(null, id, argTypes, candidates)
             }
