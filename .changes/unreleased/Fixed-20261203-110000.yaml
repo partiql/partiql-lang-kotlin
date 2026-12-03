@@ -1,5 +1,0 @@
-kind: Fixed
-body: Fixed `AT` in a permissive lateral `FROM` giving `MISSING` for every row after one whose value wasn't an array.
-time: 2026-12-03T11:00:00.000000-08:00
-custom:
-    Author: XuechunHHH
