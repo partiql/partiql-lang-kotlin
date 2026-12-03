@@ -63,6 +63,11 @@ internal object JsonPathSqlState {
     const val INVALID_DATETIME_FORMAT = "22007"
     const val DIVISION_BY_ZERO = "22012"
     const val INVALID_CHARACTER_VALUE_FOR_CAST = "22018"
+    const val STRING_DATA_RIGHT_TRUNCATION = "22001"
+    const val INVALID_JSON_TEXT = "22032"
+    const val MORE_THAN_ONE_ITEM = "22034"
+    const val SCALAR_REQUIRED = "2203F"
+    const val ITEM_CANNOT_BE_CAST = "2203G"
 }
 
 /**
