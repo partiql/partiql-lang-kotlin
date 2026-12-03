@@ -1,0 +1,5 @@
+kind: Added
+body: '**EXPERIMENTAL**: Added `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS`, which read SQL/JSON items from JSON text or a value of type `JSON` with an SQL/JSON path.'
+time: 2026-12-02T20:00:00.000000-08:00
+custom:
+    Author: XuechunHHH
