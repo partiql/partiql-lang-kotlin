@@ -100,6 +100,14 @@ class JsonQueryOperatorsTest {
         assertEquals(10.5, value(p, "lax $.items[0].price", PType.doublePrecision()).double)
         assertEquals(LocalDate.of(2024, 1, 31), value(Datum.string("""{"d": "2024-01-31"}"""), "lax $.d", PType.date()).localDate)
         assertEquals(true, value(Datum.string("""{"b": " TRUE "}"""), "lax $.b", PType.bool()).boolean)
+        // A character string result is PartiQL's CAST text, as the RFC says, not SQL:2023's (TRUE, 1.5E0).
+        val texts = mapOf(
+            "true" to "true", "1e3" to "1000.0", "1.5e0" to "1.5", "1e23" to "1.0E23", "1e7" to "1.0E7",
+            "0.001e0" to "0.001", "10.50" to "10.50", "0.0000001" to "1E-7", "-7" to "-7",
+        )
+        for ((json, text) in texts) {
+            assertEquals(text, value(Datum.string("""{"b": $json}"""), "lax $.b").string, json)
+        }
         assertEquals("7", value(p, "lax $.id", PType.varchar(10)).string)
         assertEquals("Bob  ", value(p, "lax $.customer.name", PType.character(5)).string)
     }

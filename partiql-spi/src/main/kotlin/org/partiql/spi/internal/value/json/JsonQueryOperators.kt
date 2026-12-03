@@ -11,6 +11,7 @@ import org.partiql.spi.internal.value.json.path.JsonPathSqlState
 import org.partiql.spi.internal.value.json.path.JsonPaths
 import org.partiql.spi.internal.value.json.path.PathFailure
 import org.partiql.spi.types.PType
+import org.partiql.spi.utils.NumberUtils
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.JsonKind
 import java.nio.charset.StandardCharsets
@@ -194,7 +195,7 @@ internal object JsonQueryOperators {
         return when (target) {
             in TEXT -> {
                 if (datetime) throw PErrors.featureNotSupportedException("JSON_VALUE of a datetime item RETURNING a character string type")
-                text(if (source == PType.STRING) v.string else JsonItemConversions.toText(item), source == PType.STRING, type)
+                text(if (source == PType.STRING) v.string else castText(v), source == PType.STRING, type)
             }
             PType.TINYINT, PType.SMALLINT, PType.INTEGER, PType.BIGINT -> {
                 if (!numberOrString(source)) cannotCast(v, type)
@@ -253,6 +254,23 @@ internal object JsonQueryOperators {
         PType.TIMEZ -> DatetimeKind.TIME_TZ
         PType.TIMESTAMP -> DatetimeKind.TIMESTAMP
         else -> DatetimeKind.TIMESTAMP_TZ
+    }
+
+    /**
+     * The text of a number or boolean scalar for a character string `RETURNING` type. The JSON type RFC casts the item
+     * "with an ordinary `CAST`", so this is the text PartiQL's `CAST(x AS STRING)` writes: `true`/`false`, integers and
+     * decimals by `toString` (so `0.0000001` is `1E-7`), and doubles in `Double.toString`'s format
+     * ([NumberUtils.castText], the same on every JVM). It differs from SQL:2023 §6.13 General Rule 12 (`TRUE`, `1.5E0`),
+     * which `.string()` inside a path follows; PostgreSQL 17 and Trino 484 also write each engine's own `CAST` text
+     * (Trino: `true`, `1.0E3`). A test in partiql-eval checks it against `CAST`, so the two can't drift.
+     */
+    private fun castText(v: Datum): String = when (v.type.code()) {
+        PType.BOOL -> if (v.boolean) "true" else "false"
+        PType.INTEGER -> v.int.toString()
+        PType.BIGINT -> v.long.toString()
+        PType.DECIMAL -> v.bigDecimal.toString()
+        PType.DOUBLE -> NumberUtils.castText(v.double)
+        else -> error("not a number or boolean: ${v.type}")
     }
 
     /**

@@ -50,6 +50,25 @@ class JsonQueryOperatorsTest {
 
     private val p = "'${payload.replace("'", "''")}'"
 
+    /**
+     * The RFC casts a JSON_VALUE item "with an ordinary CAST", so its text must be what PartiQL's CAST writes. Doubles
+     * whose shortest digits Double.toString gets right on every JVM are compared; see NumberUtils.castText for 1e23.
+     */
+    @Test
+    fun jsonValueTextIsCastText() {
+        val literals = listOf(
+            "true", "false", "0", "-7", "2147483648", "10.50", "0.0000001", "-12345678901234567890.5",
+            "1e3", "1.5e0", "0.1e0", "1e-4", "1e7", "123456.789e0", "-2.5e-10",
+        )
+        for (literal in literals) {
+            for (mode in listOf(Mode.PERMISSIVE(), Mode.STRICT())) {
+                val fromJson = eval("JSON_VALUE(JSON('$literal'), 'lax $')", mode)
+                val fromCast = eval("CAST($literal AS STRING)", mode)
+                assertEquals(fromCast.string, fromJson.string, literal)
+            }
+        }
+    }
+
     @Test
     fun theRfcExamples() {
         mapOf(
