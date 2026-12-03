@@ -102,6 +102,16 @@ class JsonQueryOperatorsTest {
     )
     fun aBadPathIsACompileError(query: String) = assertError(query, PError.INVALID_JSON_PATH)
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "JSON_VALUE('{\"a\": 1}', 'lax ' || '\$.a')", // SQL:2023 9.46: the path is a character string literal
+            "SELECT JSON_QUERY(t.doc, t.path) FROM <<>> AS t",
+            "json_exists('{}', CAST('lax \$' AS STRING))",
+        ]
+    )
+    fun aPathThatIsNotALiteralIsReportedAsSuch(query: String) = assertError(query, PError.INVALID_JSON_PATH)
+
     @Test
     fun aQuotedPassingNameIsMatchedAsWritten() = assertType("JSON_VALUE('{}', 'lax \$FOO' PASSING 1 AS \"FOO\")", PType.STRING)
 

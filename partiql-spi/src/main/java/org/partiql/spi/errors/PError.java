@@ -810,8 +810,9 @@ public final class PError extends Enum {
     /**
      * <p>
      * This is a compile-time error where the path string of {@code JSON_VALUE}, {@code JSON_QUERY} or
-     * {@code JSON_EXISTS} is not a valid SQL/JSON path (SQL:2023 Subclause 9.46, Syntax Rule 3), or names a variable
-     * that the {@code PASSING} clause doesn't bind (Syntax Rule 4). It is an error in both modes.
+     * {@code JSON_EXISTS} is not a valid SQL/JSON path (SQL:2023 Subclause 9.46, Syntax Rule 3), names a variable
+     * that the {@code PASSING} clause doesn't bind (Syntax Rule 4), or is not a character string literal
+     * ({@code <JSON path specification>}). It is an error in both modes.
      * </p>
      * <p>
      * Potentially available properties:

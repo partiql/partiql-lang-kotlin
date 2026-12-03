@@ -276,7 +276,9 @@ internal object JsonQueryOperators {
 
     /**
      * §9.49 General Rule 5: an item as a value of the string type [type]. With `OMIT QUOTES`, a single string scalar
-     * is the string itself, cast to [type]; otherwise it is the item's JSON text (§9.43, [JsonTextWriter]). An item
+     * is the string itself, cast to [type] (GR 5b.i): PartiQL's `CAST`, as `JSON_VALUE ... RETURNING` uses, so a string
+     * longer than `VARCHAR(n)` or `CHAR(n)` is truncated, as `CAST('abc' AS VARCHAR(2))` is, and doesn't reach
+     * `ON ERROR`. Otherwise it is the item's JSON text (§9.43, [JsonTextWriter]), which is never cut. An item
      * that holds a datetime has no JSON text, and text that doesn't fit `VARCHAR(n)`, `CHAR(n)` or `CLOB(n)` has no
      * representation in it ("If there is no such JV"): both are 22032. A `STRING` result longer than
      * [JsonTextParser.MAX_TEXT_LENGTH] raises [PError.JSON_LIMIT_EXCEEDED], the limit `JSON(...)` reads.

@@ -267,6 +267,25 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             }
         }
 
+        /**
+         * `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS` parse as operators only when the path is a character string
+         * literal (SQL:2023 Subclause 9.46, `<JSON path specification>`). Any other path, such as `'lax ' || '$.a'` or a
+         * column, parses as an ordinary call; with no function of that name, the error says what the operator needs
+         * instead of that a function the user didn't mean to call is missing.
+         */
+        fun notFound(id: Identifier, argTypes: List<PType>): PError {
+            if (!id.hasQualifier()) {
+                val operator = JSON_OPERATOR_NAMES.firstOrNull { id.getIdentifier().matches(it) }
+                if (operator != null) {
+                    return PErrors.invalidJsonPath("the path of ${operator.uppercase()} must be a character string literal")
+                }
+            }
+            return PErrors.functionNotFound(null, id, argTypes)
+        }
+
+        /** The names of the SQL/JSON query operators, as a user writes them. */
+        private val JSON_OPERATOR_NAMES = listOf("json_value", "json_query", "json_exists")
+
         /** True for `JSON_QUERY` without `RETURNING`, with `OMIT QUOTES`, of an input declared `JSON`. */
         fun isOmitQuotesOfJson(id: Identifier, args: List<Rex>): Boolean {
             if (id.hasQualifier() || id.getIdentifier().getText() != FunctionUtils.OP_JSON_QUERY) return false
@@ -1474,10 +1493,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             }
             return when (val resolution = env.resolveFn(node.identifier, args)) {
                 is ScalarRoutineResolution.Success -> visitRex(resolution.rex, null)
-                ScalarRoutineResolution.NotFound -> errorRexAndReport(
-                    _listener,
-                    PErrors.functionNotFound(null, node.identifier, argTypes),
-                )
+                ScalarRoutineResolution.NotFound -> errorRexAndReport(_listener, notFound(node.identifier, argTypes))
                 is ScalarRoutineResolution.TypeMismatch -> errorRexAndReport(
                     _listener,
                     typeMismatch(node.identifier, argTypes, resolution.candidates),

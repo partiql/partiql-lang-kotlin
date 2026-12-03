@@ -2060,9 +2060,13 @@ internal class PartiQLParserDefault : PartiQLParser {
                 else -> throw error(w, "Unknown JSON_QUERY wrapper behavior")
             }
             val quotes = ctx.quotes?.let { if (it.type == GeneratedParser.OMIT) JsonQuotes.OMIT() else JsonQuotes.KEEP() }
-            // SQL:2023 Subclause 6.35, Syntax Rule 8: a quotes behavior can't follow WITH ... WRAPPER.
+            // SQL:2023 Subclause 6.35, Syntax Rule 8: a quotes behavior can't follow WITH ... WRAPPER. Reported through the
+            // listener as a syntax error at the quotes keyword; throwing would surface as an INTERNAL_ERROR.
             if (quotes != null && wrapper != null && wrapper.code() != JsonWrapper.WITHOUT) {
-                throw error(ctx, "A quotes behavior (KEEP QUOTES or OMIT QUOTES) can't follow WITH ... WRAPPER")
+                val token = ctx.quotes
+                val location = SourceLocation(token.line.toLong(), token.charPositionInLine + 1L, token.text.length.toLong())
+                listener.report(PErrors.unexpectedToken(location, token.text, null))
+                return@translate exprError(ctx.text)
             }
             exprJsonQuery(
                 visitExpr(common.input),

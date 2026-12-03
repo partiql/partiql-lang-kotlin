@@ -51,6 +51,14 @@ internal object PErrors {
     }
 
     /**
+     * @param reason see [PError.INVALID_JSON_PATH]
+     * @return an error representing [PError.INVALID_JSON_PATH], with no offset
+     */
+    internal fun invalidJsonPath(reason: String): PError {
+        return PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, mapOf("REASON" to reason))
+    }
+
+    /**
      * @param location see [PError.location]
      * @param fnId see [PError.FUNCTION_NOT_FOUND]
      * @param argTypes see [PError.FUNCTION_NOT_FOUND]

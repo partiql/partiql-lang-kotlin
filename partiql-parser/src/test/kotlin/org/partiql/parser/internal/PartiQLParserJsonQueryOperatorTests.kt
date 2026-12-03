@@ -24,9 +24,11 @@ import org.partiql.ast.expr.JsonBehavior
 import org.partiql.ast.expr.JsonQuotes
 import org.partiql.ast.expr.JsonWrapper
 import org.partiql.ast.sql.sql
+import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PRuntimeException
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 /**
  * `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS` (SQL:2023 Subclauses 6.28, 6.35 and 8.23), as the JSON type RFC
@@ -142,6 +144,8 @@ class PartiQLParserJsonQueryOperatorTests {
             "JSON_VALUE(p, 'lax \$' NULL ON ERROR NULL ON EMPTY)", // the order SQL:2023 gives
             "JSON_VALUE(p, 'lax \$' EMPTY ARRAY ON EMPTY)",
             "JSON_QUERY(p, 'lax \$' WITH WRAPPER OMIT QUOTES)", // 6.35 SR 8
+            "JSON_QUERY(p, 'lax \$' WITH CONDITIONAL WRAPPER KEEP QUOTES)",
+            "JSON_QUERY(p, 'lax \$' OMIT QUOTES WITH WRAPPER)",
             "JSON_QUERY(p, 'lax \$' DEFAULT 1 ON EMPTY)",
             "JSON_EXISTS(p, 'lax \$' NULL ON ERROR)",
             "JSON_EXISTS(p, 'lax \$' TRUE ON EMPTY)",
@@ -151,5 +155,8 @@ class PartiQLParserJsonQueryOperatorTests {
     fun malformedOperatorsAreSyntaxErrors(input: String) {
         val e = assertThrows<PRuntimeException>(input) { parser.parse(input).statements.single() as Query }
         assertEquals(PErrorKind.SYNTAX, e.error.kind.code(), "$input: ${e.error}")
+        // A syntax error with a position, not an INTERNAL_ERROR of kind SYNTAX.
+        assertEquals(PError.UNEXPECTED_TOKEN, e.error.code(), "$input: ${e.error}")
+        assertNotNull(e.error.location, "$input: ${e.error}")
     }
 }
