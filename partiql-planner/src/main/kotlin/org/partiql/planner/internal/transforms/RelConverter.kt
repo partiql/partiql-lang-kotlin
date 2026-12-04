@@ -46,6 +46,7 @@ import org.partiql.ast.WindowFunctionType.Lag
 import org.partiql.ast.WindowFunctionType.Lead
 import org.partiql.ast.WindowSpecification
 import org.partiql.ast.With
+import org.partiql.ast.WithListElement
 import org.partiql.ast.expr.Expr
 import org.partiql.ast.expr.ExprPath
 import org.partiql.ast.expr.ExprQuerySet
@@ -86,6 +87,7 @@ import org.partiql.planner.internal.ir.relOpWith
 import org.partiql.planner.internal.ir.relOpWithWithListElement
 import org.partiql.planner.internal.ir.relType
 import org.partiql.planner.internal.ir.rex
+import org.partiql.planner.internal.ir.rexOpErr
 import org.partiql.planner.internal.ir.rexOpLit
 import org.partiql.planner.internal.ir.rexOpPivot
 import org.partiql.planner.internal.ir.rexOpSelect
@@ -99,6 +101,7 @@ import org.partiql.planner.internal.typer.PlanTyper.Companion.toCType
 import org.partiql.planner.internal.util.BinderUtils.toBinder
 import org.partiql.spi.catalog.Identifier
 import org.partiql.spi.catalog.Identifier.Simple
+import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.Severity
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
@@ -903,7 +906,7 @@ internal object RelConverter {
                 return input
             }
             if (with.isRecursive) {
-                env.listener.report(PErrors.featureNotSupported("WITH RECURSIVE"))
+                return convertWithRecursive(input, with)
             }
             val type = input.type
             val elements = with.elements.map { element ->
@@ -911,11 +914,225 @@ internal object RelConverter {
                     env.listener.report(PErrors.featureNotSupported("WITH clause column list"))
                 }
                 val query = RexConverter.apply(element.asQuery, env)
-                relOpWithWithListElement(element.queryName.text, query)
+                relOpWithWithListElement(element.queryName.text, query, null)
             }
             val op = relOpWith(input, elements)
             return rel(type, op)
         }
+
+        /**
+         * Append [Rel.Op.With] for a WITH RECURSIVE clause.
+         *
+         * Each element may reference any element of the list (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 3.i), so the
+         * elements are emitted in dependency order. An element referencing itself is recursive, and its body is
+         * converted to a [Rel.Op.RecursiveUnion]. Mutually recursive elements are not yet supported.
+         */
+        private fun convertWithRecursive(input: Rel, with: With): Rel {
+            val elements = with.elements
+            // Elements containing a nested WITH RECURSIVE clause (Syntax Rule 3.h) are reported, and not converted.
+            val nestedRecursive = mutableMapOf<Int, PError>()
+            elements.forEachIndexed { i, element ->
+                val name = element.queryName
+                if (elements.subList(0, i).any { RecursiveWith.equivalent(it.queryName, name) }) {
+                    env.listener.report(PErrors.invalidRecursiveQuery(name.text, "the query name is defined more than once in the WITH RECURSIVE clause"))
+                }
+                if (RecursiveWith.containsRecursiveWith(element.asQuery)) {
+                    val problem = PErrors.invalidRecursiveQuery(name.text, "an element of a WITH RECURSIVE clause must not contain another WITH RECURSIVE clause")
+                    env.listener.report(problem)
+                    nestedRecursive[i] = problem
+                }
+            }
+            val dependencies = elements.map { RecursiveWith.dependencies(it.asQuery, elements) }
+            val converted = orderByDependencies(dependencies, elements.map { it.queryName.text }).map { i ->
+                val element = elements[i]
+                val name = element.queryName.text
+                val columnList = element.columnList
+                // Syntax Rule 3.d.ii.1; a regular (unquoted) column name is case-insensitive.
+                val duplicate = columnList != null && columnList.indices.any { j ->
+                    columnList.subList(0, j).any { RecursiveWith.equivalent(it, columnList[j]) }
+                }
+                val columns = when {
+                    columnList == null -> {
+                        env.listener.report(PErrors.invalidRecursiveQuery(name, "a column list is required for each element of a WITH RECURSIVE clause"))
+                        null
+                    }
+                    duplicate -> {
+                        env.listener.report(PErrors.invalidRecursiveQuery(name, "the column list must not contain duplicate names"))
+                        null
+                    }
+                    else -> columnList.map { it.text }
+                }
+                val representation = when {
+                    i in nestedRecursive -> rex(ANY, rexOpErr(nestedRecursive.getValue(i)))
+                    dependencies[i].contains(i) -> convertRecursiveElement(element)
+                    else -> RexConverter.apply(element.asQuery, env)
+                }
+                relOpWithWithListElement(name, representation, columns)
+            }
+            val op = relOpWith(input, converted)
+            return rel(input.type, op)
+        }
+
+        /**
+         * Returns the element indices in an order where each element follows the elements it depends on (excluding
+         * itself). Ties keep the original order. Reports elements on a dependency cycle (mutual recursion).
+         */
+        private fun orderByDependencies(dependencies: List<Set<Int>>, names: List<String>): List<Int> {
+            // Kahn's algorithm, ignoring an element's dependency on itself (its recursion). The ready element with the
+            // smallest index is placed first, so that ties keep the original order.
+            val n = dependencies.size
+            val dependents = List(n) { mutableListOf<Int>() }
+            val pending = IntArray(n)
+            for (i in 0 until n) {
+                for (j in dependencies[i]) {
+                    if (j != i) {
+                        dependents[j].add(i)
+                        pending[i]++
+                    }
+                }
+            }
+            val ready = java.util.PriorityQueue<Int>()
+            (0 until n).filterTo(ready) { pending[it] == 0 }
+            val ordered = ArrayList<Int>(n)
+            while (ready.isNotEmpty()) {
+                val i = ready.poll()
+                ordered.add(i)
+                for (k in dependents[i]) {
+                    if (--pending[k] == 0) {
+                        ready.add(k)
+                    }
+                }
+            }
+            if (ordered.size < n) {
+                // The remaining elements are on, or depend on, a dependency cycle; report those on a cycle.
+                val placed = BooleanArray(n).also { flags -> ordered.forEach { flags[it] = true } }
+                val remaining = (0 until n).filter { !placed[it] }
+                val cycle = onCycle(dependencies).filter { !placed[it] }
+                val named = cycle.ifEmpty { remaining }.joinToString(", ") { names[it] }
+                env.listener.report(PErrors.featureNotSupported("mutually recursive WITH list elements ($named)"))
+                ordered.addAll(remaining)
+            }
+            return ordered
+        }
+
+        /**
+         * Returns the elements on a dependency cycle of more than one element, in index order, i.e. the members of the
+         * strongly connected components of more than one element (Tarjan's algorithm, iterative).
+         */
+        private fun onCycle(dependencies: List<Set<Int>>): List<Int> {
+            val n = dependencies.size
+            val successors = dependencies.mapIndexed { i, set -> set.filter { it != i } }
+            val index = IntArray(n) { -1 }
+            val low = IntArray(n)
+            val onStack = BooleanArray(n)
+            val stack = ArrayDeque<Int>()
+            val members = BooleanArray(n)
+            var counter = 0
+            for (start in 0 until n) {
+                if (index[start] != -1) continue
+                // Each frame is a node and the position of its next successor to visit.
+                val frames = ArrayDeque<IntArray>()
+                frames.addLast(intArrayOf(start, 0))
+                index[start] = counter; low[start] = counter; counter++
+                stack.addLast(start); onStack[start] = true
+                while (frames.isNotEmpty()) {
+                    val frame = frames.last()
+                    val v = frame[0]
+                    if (frame[1] < successors[v].size) {
+                        val w = successors[v][frame[1]++]
+                        if (index[w] == -1) {
+                            index[w] = counter; low[w] = counter; counter++
+                            stack.addLast(w); onStack[w] = true
+                            frames.addLast(intArrayOf(w, 0))
+                        } else if (onStack[w]) {
+                            low[v] = minOf(low[v], index[w])
+                        }
+                        continue
+                    }
+                    frames.removeLast()
+                    if (frames.isNotEmpty()) {
+                        val parent = frames.last()[0]
+                        low[parent] = minOf(low[parent], low[v])
+                    }
+                    if (low[v] == index[v]) {
+                        val component = mutableListOf<Int>()
+                        do {
+                            val w = stack.removeLast()
+                            onStack[w] = false
+                            component.add(w)
+                        } while (w != v)
+                        if (component.size > 1) {
+                            component.forEach { members[it] = true }
+                        }
+                    }
+                }
+            }
+            return (0 until n).filter { members[it] }
+        }
+
+        /**
+         * Converts the query of a recursive WITH list element, `seed UNION [ALL] recursive`, to
+         * `SELECT VALUE _0 FROM RECURSIVE_UNION(seed, recursive)`.
+         */
+        private fun convertRecursiveElement(element: WithListElement): Rex {
+            val name = element.queryName.text
+            val operands = try {
+                RecursiveWith.split(element)
+            } catch (violation: RecursiveWith.Violation) {
+                val problem = when (violation.unsupported) {
+                    true -> PErrors.featureNotSupported(violation.message)
+                    else -> PErrors.invalidRecursiveQuery(name, violation.message)
+                }
+                return errorRex(problem)
+            }
+            val seeds = operands.seeds.map { visitIfQuerySet(it) }
+            val recursives = operands.recursives.map { visitIfQuerySet(it) }
+            // Syntax Rule 3.j.ix.5.C: no aggregate (set function) or window function over the recursive reference.
+            val aggregates = recursives.any { rel ->
+                rel.containsOp { (it is Rel.Op.Aggregate && it.calls.isNotEmpty()) || it is Rel.Op.Window }
+            }
+            if (aggregates) {
+                return errorRex(PErrors.invalidRecursiveQuery(name, "a recursive operand must not contain aggregate or window functions"))
+            }
+            // Otherwise, e.g. GROUP BY without aggregate functions, the query is valid, but not supported.
+            val grouped = operands.recursives.any { operand ->
+                val sfw = (operand as ExprQuerySet).body as QueryBody.SFW
+                sfw.groupBy != null || sfw.having != null || sfw.window != null
+            }
+            if (grouped) {
+                return errorRex(PErrors.featureNotSupported("GROUP BY, HAVING, or WINDOW clause in a recursive operand"))
+            }
+            val setq = when (operands.setq?.code()) {
+                SetQuantifier.ALL -> org.partiql.planner.internal.ir.SetQuantifier.ALL
+                else -> org.partiql.planner.internal.ir.SetQuantifier.DISTINCT
+            }
+            val type = Rel.Type(listOf(Rel.Binding("_0", ANY, null)), props = emptySet())
+            val seed = seeds.reduce { lhs, rhs -> unionAll(lhs, rhs) }
+            val recursive = recursives.reduce { lhs, rhs -> unionAll(lhs, rhs) }
+            val op = Rel.Op.RecursiveUnion(env.nextRecursionId(), name, setq, seed, recursive)
+            val constructor = rex(ANY, rexOpVarLocal(0, 0))
+            return rex(BAG, rexOpSelect(constructor, rel(type, op)))
+        }
+
+        /**
+         * Reports [problem], and returns an error node for the representation of an invalid WITH list element.
+         */
+        private fun errorRex(problem: PError): Rex {
+            env.listener.report(problem)
+            return rex(ANY, rexOpErr(problem))
+        }
+
+        private fun unionAll(lhs: Rel, rhs: Rel): Rel {
+            val type = Rel.Type(listOf(Rel.Binding("_0", ANY, null)), props = emptySet())
+            val op = Rel.Op.Union(org.partiql.planner.internal.ir.SetQuantifier.ALL, false, lhs, rhs)
+            return rel(type, op)
+        }
+
+        /**
+         * Returns true if this relation, excluding any nested query expressions, contains an operator matching [predicate].
+         */
+        private fun Rel.containsOp(predicate: (Rel.Op) -> Boolean): Boolean =
+            predicate(op) || op.children.filterIsInstance<Rel>().any { it.containsOp(predicate) }
 
         private fun convertExclude(input: Rel, exclude: Exclude?): Rel {
             if (exclude == null) {

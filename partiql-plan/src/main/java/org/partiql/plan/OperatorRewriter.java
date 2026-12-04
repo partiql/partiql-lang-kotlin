@@ -393,6 +393,30 @@ public abstract class OperatorRewriter<C> implements OperatorVisitor<Operator, C
         return rel;
     }
 
+    /**
+     * Rewrites the seed and the recursive operand of {@code rel}, keeping its id, name, and set quantifier.
+     *
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    @Override
+    @SuppressWarnings("deprecation")
+    public Operator visitRecursiveUnion(@NotNull RelRecursiveUnion rel, C ctx) {
+        // rewrite seed
+        Rel seed = rel.getSeed();
+        Rel seed_new = visit(seed, ctx, Rel.class);
+        // rewrite recursive
+        Rel recursive = rel.getRecursive();
+        Rel recursive_new = visit(recursive, ctx, Rel.class);
+        // rewrite recursive union
+        if (seed != seed_new || recursive != recursive_new) {
+            RelRecursiveUnion newOp = operators.recursiveUnion(rel.getId(), rel.getName(), seed_new, recursive_new, rel.isAll());
+            newOp.setType(rel.getType());
+            return newOp;
+        }
+        return rel;
+    }
+
     @Override
     public Operator visitWith(@NotNull RelWith rel, C ctx) {
         // rewrite input
@@ -414,7 +438,7 @@ public abstract class OperatorRewriter<C> implements OperatorVisitor<Operator, C
         Rex representation = element.getRepresentation();
         Rex representation_new = visit(representation, ctx, Rex.class);
         if (representation != representation_new) {
-            return new WithListElement(element.getName(), representation_new);
+            return new WithListElement(element.getName(), representation_new, element.getColumns());
         }
         return element;
     }
@@ -920,6 +944,18 @@ public abstract class OperatorRewriter<C> implements OperatorVisitor<Operator, C
 
     @Override
     public Operator visitVar(@NotNull RexVar rex, C ctx) {
+        return rex;
+    }
+
+    /**
+     * A working table reference has no operands, so it is not rewritten.
+     *
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
+    @Override
+    @SuppressWarnings("deprecation")
+    public Operator visitWorkingTable(@NotNull RexWorkingTable rex, C ctx) {
         return rex;
     }
 
