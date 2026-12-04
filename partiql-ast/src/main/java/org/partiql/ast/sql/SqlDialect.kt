@@ -469,8 +469,29 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         } else {
             var t = tail
             t = t concat node.symbol
-            t = visitExprWrapped(node.rhs, t, operator = true)
+            t = if (unaryRhsNeedsParens(node.symbol, node.rhs)) {
+                var inner = t concat "("
+                inner = visitExpr(node.rhs, inner)
+                inner = inner concat ")"
+                inner
+            } else {
+                visitExprWrapped(node.rhs, t, operator = true)
+            }
             return t
+        }
+    }
+
+    private fun unaryRhsNeedsParens(symbol: String, rhs: Expr): Boolean {
+        if (!symbol.endsWith("-")) {
+            return false
+        }
+        if (rhs !is ExprLit) {
+            return false
+        }
+        val lit = rhs.lit
+        return when (lit.code()) {
+            Literal.INT_NUM, Literal.EXACT_NUM, Literal.APPROX_NUM -> lit.numberValue().startsWith('-')
+            else -> false
         }
     }
 

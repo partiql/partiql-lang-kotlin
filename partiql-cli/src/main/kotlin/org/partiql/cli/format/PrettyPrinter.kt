@@ -25,6 +25,7 @@ import org.partiql.ast.GroupBy
 import org.partiql.ast.GroupByStrategy
 import org.partiql.ast.JoinType
 import org.partiql.ast.Let
+import org.partiql.ast.Literal
 import org.partiql.ast.OrderBy
 import org.partiql.ast.Query
 import org.partiql.ast.QueryBody
@@ -49,6 +50,7 @@ import org.partiql.ast.expr.ExprCast
 import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprLike
+import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMatch
 import org.partiql.ast.expr.ExprNot
 import org.partiql.ast.expr.ExprOperator
@@ -383,7 +385,12 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     override fun visitExprOperator(node: ExprOperator, ctx: Unit): Doc {
         val lhs = node.lhs
         if (lhs == null) {
-            return text(node.symbol) cat visit(node.rhs, ctx)
+            val rhsDoc = if (unaryRhsNeedsParens(node.symbol, node.rhs)) {
+                bracket("(", visit(node.rhs, ctx), ")")
+            } else {
+                visit(node.rhs, ctx)
+            }
+            return text(node.symbol) cat rhsDoc
         }
         val terms = flattenOperator(node)
         val docs = terms.mapIndexed { idx, term ->
@@ -565,6 +572,20 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     private fun visitWindowClause(window: WindowClause): Doc {
         val defs = window.definitions.map { leafExpr(it) }
         return commaSeparated("WINDOW", defs)
+    }
+
+    private fun unaryRhsNeedsParens(symbol: String, rhs: Expr): Boolean {
+        if (!symbol.endsWith("-")) {
+            return false
+        }
+        if (rhs !is ExprLit) {
+            return false
+        }
+        val lit = rhs.lit
+        return when (lit.code()) {
+            Literal.INT_NUM, Literal.EXACT_NUM, Literal.APPROX_NUM -> lit.numberValue().startsWith('-')
+            else -> false
+        }
     }
 
     // --- K. Helpers ---
