@@ -25,7 +25,63 @@ internal data class Scope(
      * True if this scope binds the common table expressions of a WITH clause, rather than the columns of a row.
      */
     val isWith: Boolean = false,
+    /**
+     * Non-null if this is the scope of the definition of an inlined WITH list element; see [Boundary].
+     */
+    val boundary: Boundary? = null,
+    /**
+     * The names of the [withElements] whose definition references a variable of an enclosing scope (an outer reference).
+     *
+     * An element is inlined where it is referenced, and the variables of its definition are resolved relative to the
+     * scope of the definition. So such an element can only be inlined where its variables resolve to the same scopes:
+     * as a FROM source of the query of its WITH clause; see [outerReferencingElement].
+     */
+    val outerReferencing: Set<String> = emptySet(),
 ) {
+
+    /**
+     * Records whether the definition of an inlined WITH list element references a variable of an enclosing scope.
+     * References to the elements of enclosing WITH clauses are themselves inlined, and are not outer references.
+     */
+    internal class Boundary {
+        var outerReference: Boolean = false
+    }
+
+    /**
+     * A reference to one of the [outerReferencing] WITH list elements; see [outerReferencing].
+     *
+     * @property depth the depth of the scope of the element, relative to the scope of the reference.
+     * @property inDefinition true if the reference is within the definition of another inlined element.
+     */
+    internal class OuterReferencingElement(val depth: Int, val inDefinition: Boolean)
+
+    /**
+     * Returns the reference to one of the [outerReferencing] WITH list elements that [name] resolves to, or null if it
+     * resolves to another element or binding, or not at all. This follows the resolution of [matchRoot]: the elements
+     * of a scope, then its bindings, then the enclosing scope.
+     */
+    fun outerReferencingElement(name: Identifier.Simple, depth: Int = 0, inDefinition: Boolean = false): OuterReferencingElement? {
+        val within = inDefinition || boundary != null
+        val element = withElements.firstOrNull { name.matches(it.name) }
+        if (element != null) {
+            return if (element.name in outerReferencing) OuterReferencingElement(depth, within) else null
+        }
+        if (schema.any { name.matches(it.name) }) {
+            return null
+        }
+        return outer.lastOrNull()?.outerReferencingElement(name, depth + 1, within)
+    }
+
+    /**
+     * Resolves using the enclosing scope, and records a resolved variable of the enclosing scope in [boundary].
+     */
+    private inline fun resolveOuter(resolve: (Scope) -> Rex?): Rex? {
+        val r = resolve(outer.last())
+        if (r != null && boundary != null && r.op is Rex.Op.Var.Local) {
+            boundary.outerReference = true
+        }
+        return r
+    }
 
     internal fun getScope(depth: Int): Scope {
         return when (depth) {
@@ -89,7 +145,7 @@ internal data class Scope(
             ) continue
             return rex(type, rexOpVarLocal(depth, i))
         }
-        return outer.takeIf { it.isNotEmpty() }?.last()?.matchQualified(identifier, depth + 1)
+        return if (outer.isNotEmpty()) resolveOuter { it.matchQualified(identifier, depth + 1) } else null
     }
 
     /**
@@ -118,7 +174,7 @@ internal data class Scope(
             }
         }
         if (r == null && outer.isNotEmpty()) {
-            return outer.last().matchRoot(name, depth + 1)
+            return resolveOuter { it.matchRoot(name, depth + 1) }
         }
         return r
     }
@@ -160,7 +216,7 @@ internal data class Scope(
             }
         }
         if (c == null && outer.isNotEmpty()) {
-            return outer.last().matchStruct(name, depth + 1)
+            return resolveOuter { it.matchStruct(name, depth + 1) }
         }
         return c
     }
