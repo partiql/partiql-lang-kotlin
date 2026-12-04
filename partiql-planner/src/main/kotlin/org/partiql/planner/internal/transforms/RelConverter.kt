@@ -978,37 +978,96 @@ internal object RelConverter {
          * itself). Ties keep the original order. Reports elements on a dependency cycle (mutual recursion).
          */
         private fun orderByDependencies(dependencies: List<Set<Int>>, names: List<String>): List<Int> {
-            val ordered = mutableListOf<Int>()
-            val remaining = dependencies.indices.toMutableList()
-            while (remaining.isNotEmpty()) {
-                val next = remaining.firstOrNull { i -> dependencies[i].all { it == i || it in ordered } }
-                if (next == null) {
-                    // The remaining elements are on, or depend on, a dependency cycle.
-                    val cycle = remaining.filter { i -> remaining.any { j -> j != i && i in dependencies[j] && reaches(dependencies, i, j) } }
-                    val named = (cycle.ifEmpty { remaining }).joinToString(", ") { names[it] }
-                    env.listener.report(PErrors.featureNotSupported("mutually recursive WITH list elements ($named)"))
-                    ordered.addAll(remaining)
-                    break
+            // Kahn's algorithm, ignoring an element's dependency on itself (its recursion). The ready element with the
+            // smallest index is placed first, so that ties keep the original order.
+            val n = dependencies.size
+            val dependents = List(n) { mutableListOf<Int>() }
+            val pending = IntArray(n)
+            for (i in 0 until n) {
+                for (j in dependencies[i]) {
+                    if (j != i) {
+                        dependents[j].add(i)
+                        pending[i]++
+                    }
                 }
-                ordered.add(next)
-                remaining.remove(next)
+            }
+            val ready = java.util.PriorityQueue<Int>()
+            (0 until n).filterTo(ready) { pending[it] == 0 }
+            val ordered = ArrayList<Int>(n)
+            while (ready.isNotEmpty()) {
+                val i = ready.poll()
+                ordered.add(i)
+                for (k in dependents[i]) {
+                    if (--pending[k] == 0) {
+                        ready.add(k)
+                    }
+                }
+            }
+            if (ordered.size < n) {
+                // The remaining elements are on, or depend on, a dependency cycle; report those on a cycle.
+                val placed = BooleanArray(n).also { flags -> ordered.forEach { flags[it] = true } }
+                val remaining = (0 until n).filter { !placed[it] }
+                val cycle = onCycle(dependencies).filter { !placed[it] }
+                val named = cycle.ifEmpty { remaining }.joinToString(", ") { names[it] }
+                env.listener.report(PErrors.featureNotSupported("mutually recursive WITH list elements ($named)"))
+                ordered.addAll(remaining)
             }
             return ordered
         }
 
         /**
-         * Returns true if element [from] depends, directly or indirectly, on element [to].
+         * Returns the elements on a dependency cycle of more than one element, in index order, i.e. the members of the
+         * strongly connected components of more than one element (Tarjan's algorithm, iterative).
          */
-        private fun reaches(dependencies: List<Set<Int>>, from: Int, to: Int): Boolean {
-            val seen = mutableSetOf<Int>()
-            val pending = ArrayDeque(listOf(from))
-            while (pending.isNotEmpty()) {
-                val i = pending.removeFirst()
-                if (!seen.add(i)) continue
-                if (to in dependencies[i]) return true
-                pending.addAll(dependencies[i])
+        private fun onCycle(dependencies: List<Set<Int>>): List<Int> {
+            val n = dependencies.size
+            val successors = dependencies.mapIndexed { i, set -> set.filter { it != i } }
+            val index = IntArray(n) { -1 }
+            val low = IntArray(n)
+            val onStack = BooleanArray(n)
+            val stack = ArrayDeque<Int>()
+            val members = BooleanArray(n)
+            var counter = 0
+            for (start in 0 until n) {
+                if (index[start] != -1) continue
+                // Each frame is a node and the position of its next successor to visit.
+                val frames = ArrayDeque<IntArray>()
+                frames.addLast(intArrayOf(start, 0))
+                index[start] = counter; low[start] = counter; counter++
+                stack.addLast(start); onStack[start] = true
+                while (frames.isNotEmpty()) {
+                    val frame = frames.last()
+                    val v = frame[0]
+                    if (frame[1] < successors[v].size) {
+                        val w = successors[v][frame[1]++]
+                        if (index[w] == -1) {
+                            index[w] = counter; low[w] = counter; counter++
+                            stack.addLast(w); onStack[w] = true
+                            frames.addLast(intArrayOf(w, 0))
+                        } else if (onStack[w]) {
+                            low[v] = minOf(low[v], index[w])
+                        }
+                        continue
+                    }
+                    frames.removeLast()
+                    if (frames.isNotEmpty()) {
+                        val parent = frames.last()[0]
+                        low[parent] = minOf(low[parent], low[v])
+                    }
+                    if (low[v] == index[v]) {
+                        val component = mutableListOf<Int>()
+                        do {
+                            val w = stack.removeLast()
+                            onStack[w] = false
+                            component.add(w)
+                        } while (w != v)
+                        if (component.size > 1) {
+                            component.forEach { members[it] = true }
+                        }
+                    }
+                }
             }
-            return false
+            return (0 until n).filter { members[it] }
         }
 
         /**

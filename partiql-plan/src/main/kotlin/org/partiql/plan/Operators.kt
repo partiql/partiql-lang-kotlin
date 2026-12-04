@@ -293,6 +293,7 @@ public interface Operators {
      * @param all true for UNION ALL (keeping duplicate rows), false for UNION (DISTINCT).
      * @return the recursive union.
      */
+    @Deprecated("This feature is experimental and is subject to change.")
     public fun recursiveUnion(id: Int, name: String, seed: Rel, recursive: Rel, all: Boolean): RelRecursiveUnion =
         RelRecursiveUnion.create(id, name, seed, recursive, all)
 
@@ -542,6 +543,7 @@ public interface Operators {
      * @param type the type of the working table, a collection of the element's rows.
      * @return the working table reference.
      */
+    @Deprecated("This feature is experimental and is subject to change.")
     public fun workingTable(id: Int, name: String, type: PType): RexWorkingTable = RexWorkingTable.create(id, name, type)
 
     // --- REF OPERATORS (for thread-safe cacheable plans) ----------------------------------------------------------------

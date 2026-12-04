@@ -3,6 +3,7 @@ package org.partiql.plan;
 import org.jetbrains.annotations.NotNull;
 import org.partiql.plan.rex.Rex;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -33,7 +34,7 @@ public class WithListElement {
     public WithListElement(@NotNull String name, @NotNull Rex representation, @NotNull List<String> columns) {
         this.name = name;
         this.representation = representation;
-        this.columns = columns;
+        this.columns = Collections.unmodifiableList(new ArrayList<>(columns));
     }
 
     /**
@@ -58,6 +59,11 @@ public class WithListElement {
      * Returns the WITH column list of this WITH list element, if any. The columns of the {@link #getRepresentation()}
      * are already renamed per the column list; consumers that reproduce the WITH clause (e.g. transpilers) may use this
      * to reproduce the column list.
+     * <p>
+     * The names are the text of the column identifiers, as for the names of the fields of the representation; whether
+     * a name was delimited is not kept. A consumer reproducing the column list should therefore delimit each name, to
+     * keep its case.
+     * </p>
      * @return the column names, or an empty list if the WITH list element has no column list.
      * @deprecated This feature is experimental and is subject to change.
      */

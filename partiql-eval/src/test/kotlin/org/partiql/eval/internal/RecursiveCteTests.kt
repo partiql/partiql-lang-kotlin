@@ -36,6 +36,41 @@ class RecursiveCteTests {
     fun successTests(tc: SuccessTestCase) = tc.run()
 
     @Test
+    fun `a dynamic recursive value out of the range of the seed type is an error in STRICT mode`() = FailureTestCase(
+        name = "BIGINT value into an INT column",
+        input = """
+            WITH RECURSIVE r(n) AS (
+                SELECT 1 FROM << 0 >> AS z
+                UNION ALL
+                SELECT d.v FROM large AS d, r WHERE r.n = 1
+            )
+            SELECT VALUE r.n FROM r;
+        """.trimIndent(),
+        mode = Mode.STRICT(),
+        globals = listOf(large),
+        expectedCode = PError.NUMERIC_VALUE_OUT_OF_RANGE,
+    ).run()
+
+    /**
+     * In STRICT mode, a row lacking a column (a MISSING value) is an error, as the column list renames each column by
+     * reading it; in PERMISSIVE mode, see "UNION DISTINCT keeps a NULL column and an absent (MISSING) column apart".
+     */
+    @Test
+    fun `a row lacking a column is an error in STRICT mode`() = FailureTestCase(
+        name = "MISSING column",
+        input = """
+            WITH RECURSIVE r(n) AS (
+                SELECT CASE WHEN x = 1 THEN NULL ELSE MISSING END AS v FROM << 1, 2, 1 >> AS x
+                UNION
+                SELECT y.n FROM r AS y WHERE false
+            )
+            SELECT VALUE y FROM r AS y;
+        """.trimIndent(),
+        mode = Mode.STRICT(),
+        expectedCode = PError.PATH_KEY_NEVER_SUCCEEDS,
+    ).run()
+
+    @Test
     fun `an error within the recursion is raised in STRICT mode`() = FailureTestCase(
         name = "division by zero in the third iteration",
         input = """
@@ -167,6 +202,24 @@ class RecursiveCteTests {
             """
         )
 
+        private val decimals = Global(
+            name = "decimals",
+            value = """
+                [
+                    { "v": 2.5 }
+                ]
+            """
+        )
+
+        private val large = Global(
+            name = "large",
+            value = """
+                [
+                    { "v": 3000000000 }
+                ]
+            """
+        )
+
         private val vals = Global(
             name = "vals",
             value = """
@@ -281,6 +334,34 @@ class RecursiveCteTests {
                 """.trimIndent(),
                 mode = Mode.STRICT(),
                 expected = Datum.bagVararg(Datum.integer(2), Datum.integer(4), Datum.integer(6)),
+            ),
+            SuccessTestCase(
+                name = "A dynamic recursive value is cast to the type of the seed, which may round",
+                input = """
+                    WITH RECURSIVE r(n) AS (
+                        SELECT 1 FROM << 0 >> AS z
+                        UNION ALL
+                        SELECT d.v FROM decimals AS d, r WHERE r.n = 1
+                    )
+                    SELECT VALUE r.n FROM r;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                globals = listOf(decimals),
+                expected = Datum.bagVararg(Datum.integer(1), Datum.integer(2)),
+            ),
+            SuccessTestCase(
+                name = "A dynamic recursive value out of the range of the seed type is MISSING in PERMISSIVE mode",
+                input = """
+                    WITH RECURSIVE r(n) AS (
+                        SELECT 1 FROM << 0 >> AS z
+                        UNION ALL
+                        SELECT d.v FROM large AS d, r WHERE r.n = 1
+                    )
+                    SELECT VALUE r.n FROM r;
+                """.trimIndent(),
+                mode = Mode.PERMISSIVE(),
+                globals = listOf(large),
+                expected = Datum.bagVararg(Datum.integer(1), Datum.missing()),
             ),
             SuccessTestCase(
                 name = "Counting with UNION ALL",

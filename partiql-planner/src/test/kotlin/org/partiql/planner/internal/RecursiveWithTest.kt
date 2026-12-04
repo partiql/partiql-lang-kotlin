@@ -16,6 +16,7 @@
 package org.partiql.planner.internal
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -38,6 +39,7 @@ import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.types.PType
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -191,6 +193,54 @@ class RecursiveWithTest {
         val (plan, errors) = plan(query, planner)
         assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
         assertEquals(1, plan.collect<RelRecursiveUnion>().single().recursive.collect<RexWorkingTable>().size)
+    }
+
+    @Test
+    fun `a FROM variable shadowing the element name is not a recursive reference`() {
+        // `r.kids` is a path on the FROM variable `r` (the working table scan), not a second recursive reference; when
+        // inlined, this is a lateral join, which is not supported.
+        val lateral = """
+            WITH RECURSIVE r(id, kids) AS (
+                SELECT 1, [] FROM << 0 >> AS z
+                UNION ALL
+                SELECT k.id, k.kids FROM r, r.kids AS k
+            )
+            SELECT VALUE r.id FROM r
+        """.trimIndent()
+        val (_, errors) = plan(lateral)
+        assertTrue(errors.errors.none { it.code() == PError.INVALID_RECURSIVE_QUERY }, "Received: ${errors.problems}")
+        val features = errors.errors.mapNotNull { it.getOrNull("FEATURE_NAME", String::class.java) }
+        assertTrue(features.any { it.contains("lateral") }, "Received: ${errors.problems}")
+        val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
+        val (plan, notInlined) = plan(lateral, planner)
+        assertTrue(notInlined.errors.isEmpty(), "Unexpected problems: ${notInlined.problems}")
+        assertEquals(1, plan.collect<RelRecursiveUnion>().single().recursive.collect<RexWorkingTable>().size)
+
+        // In the seed, `r` is the FROM variable of `t`, so the seed is not recursive.
+        val seed = """
+            WITH RECURSIVE r(id) AS (
+                SELECT c.id FROM << { 'kids': [{ 'id': 1 }] } >> AS r, r.kids AS c
+                UNION ALL
+                SELECT x.id + 1 FROM r AS x WHERE x.id < 3
+            )
+            SELECT VALUE x.id FROM r AS x
+        """.trimIndent()
+        val (seedPlan, seedErrors) = plan(seed, planner)
+        assertTrue(seedErrors.errors.isEmpty(), "Unexpected problems: ${seedErrors.problems}")
+        val union = seedPlan.collect<RelRecursiveUnion>().single()
+        assertTrue(union.seed.collect<RexWorkingTable>().isEmpty())
+        assertEquals(1, union.recursive.collect<RexWorkingTable>().size)
+    }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    fun `many elements referencing later elements are ordered`() {
+        // e0 references e1, which references e2, ..., which references the last element.
+        val n = 200
+        val elements = (0 until n - 1).map { "e$it(n) AS (SELECT x.n FROM e${it + 1} AS x)" } + "e${n - 1}(n) AS ($SEED)"
+        val query = "WITH RECURSIVE ${elements.joinToString(", ")} SELECT VALUE x.n FROM e0 AS x"
+        val (_, errors) = plan(query, PartiQLPlanner.builder().forceInlineWithClause(false).build())
+        assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
     }
 
     @Test

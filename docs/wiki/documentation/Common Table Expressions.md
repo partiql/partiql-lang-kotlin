@@ -147,7 +147,7 @@ SELECT VALUE r.node FROM reach AS r
 
 ### Rules
 
-* **Column list**: every CTE of a `WITH RECURSIVE` clause, recursive or not, must have a column list (Syntax Rule 3.j.i). It renames the columns of the rows by position, and it may not contain duplicate names (an unquoted name is case-insensitive).
+* **Column list**: every CTE of a `WITH RECURSIVE` clause, recursive or not, must have a column list (Syntax Rule 3.j.i). It renames the columns of the rows by position, and it may not contain duplicate names (an unquoted name is case-insensitive). In STRICT mode, a row lacking a column (e.g. one whose value is MISSING) is an error (`PATH_KEY_NEVER_SUCCEEDS`), as each column is read to rename it ([#2056](https://github.com/partiql/partiql-lang-kotlin/issues/2056)).
 * **Any order**: a CTE may reference any CTE of the clause, including one defined after it (Syntax Rule 3.i.ii). The CTEs are evaluated in the order of their dependencies.
 
   ```sql
@@ -157,7 +157,7 @@ SELECT VALUE r.node FROM reach AS r
   -- <<2, 4, 6>>
   ```
 * **Several seeds and recursive queries**: the query may union several non-recursive and recursive queries, in any order, e.g. `seed1 UNION ALL seed2 UNION ALL recursive1 UNION ALL recursive2`, with the same set quantifier.
-* **Column types**: every column has the type of the corresponding column of the seed. The rows of the recursive query are cast to it (General Rule 3.b), provided that the cast does not lose information, i.e. the type of the recursive query column is the same or narrower (e.g. `INT` for a `BIGINT` seed column), or it is dynamic (e.g. a column of schemaless data, which is cast at evaluation). A recursive query column of a wider type is reported as `FEATURE_NOT_SUPPORTED`; cast the seed column to the wider type:
+* **Column types**: every column has the type of the corresponding column of the seed. The rows of the recursive query are cast to it (General Rule 3.b) if the type of the recursive query column is the same or narrower (e.g. `INT` for a `BIGINT` seed column), so that the cast does not lose information, or if it is dynamic (e.g. a column of schemaless data). A dynamic value is cast at evaluation, which may round (e.g. `2.5` to `2` for an `INT` seed column) or fail (a value out of the range of the seed column type is an error in STRICT mode, and MISSING in PERMISSIVE mode). A recursive query column of a wider type is reported as `FEATURE_NOT_SUPPORTED`; cast the seed column to the wider type:
 
   ```sql
   -- FEATURE_NOT_SUPPORTED: recursive operand column 'n' of type INTEGER, which is not the type
@@ -170,7 +170,7 @@ SELECT VALUE r.node FROM reach AS r
   SELECT VALUE x.n FROM r AS x
   ```
 
-  SQL:2023 also accepts a wider recursive query column (Syntax Rule 19.b.ii.2), casting a value derived from the working table to the narrower seed type, which may truncate a string or overflow, and widening any other column. Reporting it instead ensures that every supported query has the result specified by SQL:2023.
+  SQL:2023 also accepts a wider recursive query column (Syntax Rule 19.b.ii.2), casting a value derived from the working table to the narrower seed type, which may truncate a string or overflow, and widening any other column. Reporting it instead ensures that every supported query with statically typed columns has the result specified by SQL:2023.
 
 ### Restrictions
 

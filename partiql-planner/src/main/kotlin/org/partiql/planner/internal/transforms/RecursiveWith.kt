@@ -32,6 +32,7 @@ import org.partiql.ast.expr.ExprPath
 import org.partiql.ast.expr.ExprQuerySet
 import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.PathStep
+import org.partiql.planner.internal.util.BinderUtils.toBinder
 
 /**
  * Syntactic analysis of a `WITH RECURSIVE` clause (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 3).
@@ -71,12 +72,20 @@ internal object RecursiveWith {
     internal fun references(node: AstNode, name: Identifier.Simple): Boolean = sites(node, name).isNotEmpty()
 
     /**
+     * Returns true if the reference [identifier] matches the element (query) [name], as the typer resolves WITH list
+     * elements (see Scope.matchRoot): a regular (unquoted) reference matches case-insensitively, and a delimited one
+     * exactly. E.g. for an element `r`, the references `r`, `R`, and `"r"` match, but `"R"` does not.
+     */
+    private fun matches(identifier: Identifier.Simple, name: String): Boolean =
+        identifier.text.equals(name, ignoreCase = identifier.isRegular)
+
+    /**
      * Returns true if the query names [a] and [b] of two WITH list elements are equivalent (SQL:2023 Part 2, Subclause
      * 7.17, Syntax Rule 3.c); a regular (unquoted) name is case-insensitive. E.g. `r` and `"R"` are equivalent, as a
      * regular reference `r` would match both.
      *
      * This compares two element names. Whether a reference matches an element name is determined as by the typer, see
-     * [SiteCollector.matches].
+     * [matches].
      */
     internal fun equivalent(a: Identifier.Simple, b: Identifier.Simple): Boolean =
         a.text.equals(b.text, ignoreCase = a.isRegular || b.isRegular)
@@ -103,8 +112,10 @@ internal object RecursiveWith {
     /**
      * Returns the indices of the elements (in [elements]) that are referenced from within [node].
      */
-    internal fun dependencies(node: AstNode, elements: List<WithListElement>): Set<Int> =
-        elements.indices.filter { references(node, elements[it].queryName) }.toSet()
+    internal fun dependencies(node: AstNode, elements: List<WithListElement>): Set<Int> {
+        val roots = collect(node).map { it.first }
+        return elements.indices.filter { i -> roots.any { matches(it, elements[i].queryName.text) } }.toSet()
+    }
 
     /**
      * Splits the query of a recursive WITH list element into the operands of its top-level UNION [ALL]. Operands of
@@ -285,25 +296,58 @@ internal object RecursiveWith {
         val limited: Boolean = false,
     )
 
-    private fun sites(node: AstNode, name: Identifier.Simple): List<Site> {
-        val collector = SiteCollector(name)
+    private fun sites(node: AstNode, name: Identifier.Simple): List<Site> =
+        collect(node).filter { (root, _) -> matches(root, name.text) }.map { it.second }
+
+    /**
+     * Returns the root of each FROM source within [node] that may reference a WITH list element, with its position.
+     */
+    private fun collect(node: AstNode): List<Pair<Identifier.Simple, Site>> {
+        val collector = SiteCollector()
         val ctx = Site(nested = false, derived = false, nullable = false)
-        when (node) {
-            // The top-level query of the given node is not considered nested.
-            is ExprQuerySet -> node.children.forEach { it.accept(collector, ctx) }
-            else -> node.accept(collector, ctx)
+        collector.scoped {
+            when (node) {
+                // The top-level query of the given node is not considered nested.
+                is ExprQuerySet -> node.children.forEach { it.accept(collector, ctx) }
+                else -> node.accept(collector, ctx)
+            }
         }
         return collector.sites
     }
 
-    private class SiteCollector(private val name: Identifier.Simple) : AstVisitor<Unit, Site>() {
+    /**
+     * Collects the roots of the FROM sources that may reference a WITH list element: a FROM source whose root is a
+     * variable, e.g. `FROM x AS a` or `FROM x.children AS c`, unless a FROM variable of the same or an enclosing query
+     * shadows it, e.g. `r` in `FROM t AS r, r.kids AS k`, which the typer resolves to the local variable.
+     */
+    private class SiteCollector : AstVisitor<Unit, Site>() {
 
-        val sites = mutableListOf<Site>()
+        val sites = mutableListOf<Pair<Identifier.Simple, Site>>()
+
+        /**
+         * The FROM variables bound so far, for each enclosing query (innermost last).
+         */
+        private val bound = ArrayDeque<MutableList<String>>()
+
+        fun scoped(block: () -> Unit) {
+            bound.addLast(mutableListOf())
+            try {
+                block()
+            } finally {
+                bound.removeLast()
+            }
+        }
 
         override fun defaultReturn(node: AstNode, ctx: Site) = Unit
 
-        override fun visitExprQuerySet(node: ExprQuerySet, ctx: Site) {
+        override fun visitExprQuerySet(node: ExprQuerySet, ctx: Site) = scoped {
             defaultVisit(node, ctx.copy(nested = true, limited = ctx.limited || node.limit != null))
+        }
+
+        // The FROM clause binds the variables of the other clauses, so it is visited first.
+        override fun visitQueryBodySFW(node: QueryBody.SFW, ctx: Site) {
+            node.from.accept(this, ctx)
+            node.children.filter { it !== node.from }.forEach { it.accept(this, ctx) }
         }
 
         override fun visitFromJoin(node: FromJoin, ctx: Site) {
@@ -320,36 +364,34 @@ internal object RecursiveWith {
 
         override fun visitFromExpr(node: FromExpr, ctx: Site) {
             val expr = node.expr
-            if (isReference(expr)) {
-                sites.add(ctx.copy(wildcard = expr.hasWildcard()))
+            val root = root(expr)
+            if (root != null && !shadowed(root)) {
+                sites.add(root to ctx.copy(wildcard = expr.hasWildcard()))
             }
             if (expr is ExprQuerySet && !ctx.nested && !ctx.derived) {
                 // A derived table of the top-level query; its own query is not considered nested.
-                expr.children.forEach { it.accept(this, ctx.copy(derived = true, limited = ctx.limited || expr.limit != null)) }
+                scoped {
+                    expr.children.forEach { it.accept(this, ctx.copy(derived = true, limited = ctx.limited || expr.limit != null)) }
+                }
             } else {
                 defaultVisit(node, ctx)
             }
+            // The variables of this FROM source are visible to the following ones, and to the other clauses.
+            val variables = bound.last()
+            variables.add((node.asAlias ?: expr.toBinder(1)).text)
+            node.atAlias?.let { variables.add(it.text) }
         }
+
+        private fun shadowed(identifier: Identifier.Simple): Boolean =
+            bound.any { variables -> variables.any { matches(identifier, it) } }
 
         private fun Expr.hasWildcard(): Boolean =
             this is ExprPath && (steps.any { it is PathStep.AllElements || it is PathStep.AllFields } || root.hasWildcard())
 
-        private fun isReference(expr: Expr): Boolean = when (expr) {
-            is ExprVarRef -> {
-                val identifier = expr.identifier
-                val root = identifier.qualifier.firstOrNull() ?: identifier.identifier
-                matches(root)
-            }
-            is ExprPath -> isReference(expr.root)
-            else -> false
+        private fun root(expr: Expr): Identifier.Simple? = when (expr) {
+            is ExprVarRef -> expr.identifier.qualifier.firstOrNull() ?: expr.identifier.identifier
+            is ExprPath -> root(expr.root)
+            else -> null
         }
-
-        /**
-         * Returns true if the reference [identifier] matches the element name, as the typer resolves WITH list elements
-         * (see Scope.matchRoot): a regular (unquoted) reference matches case-insensitively, and a delimited one exactly.
-         * E.g. for an element `r`, the references `r`, `R`, and `"r"` match, but `"R"` does not.
-         */
-        fun matches(identifier: Identifier.Simple): Boolean =
-            identifier.text.equals(name.text, ignoreCase = identifier.isRegular)
     }
 }

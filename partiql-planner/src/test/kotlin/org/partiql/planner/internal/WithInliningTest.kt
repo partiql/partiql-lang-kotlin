@@ -29,8 +29,10 @@ import kotlin.test.assertTrue
 /**
  * Tests the inlining of WITH list elements (the default, see `PartiQLPlannerBuilder.forceInlineWithClause`).
  *
- * An inlined element is re-typed where it is referenced. A resolved variable of an enclosing query (an outer reference),
- * or a lateral (correlated) join, of the element would then refer to the wrong scope; this is reported as unsupported.
+ * Inlined non-recursive elements are not checked here: their outer references and lateral joins are tracked by
+ * https://github.com/partiql/partiql-lang-kotlin/issues/2058 (recursive elements, which are checked, are tested by
+ * RecursiveWithTest). This tests that inlined elements plan, and that elements with an outer reference or a lateral
+ * join plan without inlining.
  */
 class WithInliningTest {
 
@@ -49,8 +51,8 @@ class WithInliningTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("unsupportedQueries")
-    fun `WITH list elements that are not inlined are planned`(query: String) {
+    @MethodSource("notInlined")
+    fun `WITH list elements that are not inlined are planned`(name: String, query: String) {
         val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
         val errors = plan(query, planner)
         assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
@@ -65,30 +67,21 @@ class WithInliningTest {
 
     companion object {
 
-        private const val OUTER_REFERENCE = "WITH list element referencing a variable of an enclosing query"
-        private const val LATERAL = "WITH list element containing a lateral (correlated) join"
-
-        // Planned without inlining. (When inlined, these are not checked for a non-recursive element.)
-        private val unsupportedCases = listOf(
+        @JvmStatic
+        fun notInlined() = listOf(
             Arguments.of(
                 "reference to a variable of an enclosing query",
                 "SELECT VALUE (WITH x AS (SELECT VALUE o.lo FROM << 0 >> AS z) SELECT VALUE v FROM x AS v) FROM << { 'lo': 1 } >> AS o",
-                OUTER_REFERENCE,
             ),
             Arguments.of(
                 "reference to a variable of an enclosing query within a subquery of the element",
                 "SELECT VALUE (WITH x AS (SELECT VALUE (SELECT VALUE o.lo FROM << 0 >> AS y) FROM << 0 >> AS z) SELECT VALUE v FROM x AS v) FROM << { 'lo': 1 } >> AS o",
-                OUTER_REFERENCE,
             ),
             Arguments.of(
                 "lateral join",
                 "WITH x AS (SELECT VALUE c FROM << { 'children': [1, 2] } >> AS p, p.children AS c) SELECT VALUE v FROM x AS v",
-                LATERAL,
             ),
         )
-
-        @JvmStatic
-        fun unsupportedQueries() = unsupportedCases.map { it.get()[1] }
 
         @JvmStatic
         fun supported() = listOf(

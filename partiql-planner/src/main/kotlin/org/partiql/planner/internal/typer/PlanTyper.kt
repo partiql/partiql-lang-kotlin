@@ -893,8 +893,10 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         }
 
         /**
-         * Returns true if the values of type [operand] may be cast to [target] without loss, i.e. if [target] is the
-         * common supertype of both, or if [operand] is dynamic (the values are then cast at runtime).
+         * Returns true if the values of type [operand] are cast to [target]: if [target] is the common supertype of both,
+         * the cast does not lose information. If [operand] is dynamic, the values are cast at evaluation, which may round
+         * (e.g. 2.5 to an INTEGER) or fail (e.g. a value out of the range of the target type: an error in STRICT mode,
+         * and MISSING in PERMISSIVE mode).
          */
         private fun coercible(operand: CompilerType, target: CompilerType): Boolean = when {
             operand == target || target.code() == PType.DYNAMIC || operand.code() == PType.DYNAMIC -> true
