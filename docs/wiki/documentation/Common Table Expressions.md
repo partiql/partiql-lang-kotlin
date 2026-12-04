@@ -86,8 +86,9 @@ A subquery may have its own `WITH` clause.
 
 * **Scope**: a CTE is visible to the CTEs that follow it, and to the query of the `WITH` clause (SQL:2023 Subclause 7.17, Syntax Rule 3.i.i). A reference to a later CTE is not resolved (`VAR_REF_NOT_FOUND`); use `WITH RECURSIVE` (see below) for any order.
 * **Column list**: a column list (`WITH a(x, y) AS (...)`) is only supported with `WITH RECURSIVE`; otherwise, it is reported as `FEATURE_NOT_SUPPORTED`. Rename the columns in the select list instead, e.g. `WITH a AS (SELECT o.id AS x ...)`.
-* **Duplicate names**: in a non-recursive `WITH` clause, duplicate CTE names are not reported; the first definition is used.
-* **Inlining**: by default (see `PartiQLPlannerBuilder.forceInlineWithClause`), each reference to a CTE is replaced by its query, which is evaluated once per reference. Therefore, a CTE that references a variable of an enclosing query, or that contains a lateral join (e.g. `FROM t AS p, p.children AS c`), is reported as `FEATURE_NOT_SUPPORTED`. Planning with `forceInlineWithClause(false)` keeps the CTEs as named elements of the plan (`RelWith`), for consumers such as transpilers.
+* **Duplicate names**: in a non-recursive `WITH` clause, duplicate CTE names are not reported; the first definition is used ([#2057](https://github.com/partiql/partiql-lang-kotlin/issues/2057)).
+* **Inlining**: by default (see `PartiQLPlannerBuilder.forceInlineWithClause`), each reference to a CTE is replaced by its query, which is evaluated once per reference. A CTE that contains a lateral join (e.g. `FROM t AS p, p.children AS c`), or that references a variable of an enclosing query from a deeper scope, may fail or give a wrong result ([#2058](https://github.com/partiql/partiql-lang-kotlin/issues/2058)).
+* **Plans without inlining**: planning with `forceInlineWithClause(false)` keeps the CTEs as named elements of the plan (`RelWith`), for consumers such as transpilers that reproduce the `WITH` clause. Such plans cannot be evaluated.
 
 ## Recursive CTEs (WITH RECURSIVE)
 
@@ -118,6 +119,7 @@ The result is computed as specified by SQL:2023 (Subclause 7.17, General Rule 2.
 
 * `UNION ALL` keeps every row produced. `UNION` (`UNION DISTINCT`) removes duplicates, including rows produced by earlier iterations, so a traversal of a cyclic graph terminates.
 * There is no iteration limit. As in SQL:2023 (NOTE 322), a recursion that keeps producing rows does not terminate; e.g. a `UNION ALL` traversal of a cyclic graph, or a sequence without a stopping condition. Such a query can be cancelled by interrupting the thread that evaluates it.
+* Each iteration is held in memory, so a recursion that produces many rows (e.g. one that doubles its rows each iteration) can exhaust the heap before it is interrupted. An application that evaluates untrusted queries should enforce a timeout and a memory limit; an opt-in limit on the iterations is tracked by [#2059](https://github.com/partiql/partiql-lang-kotlin/issues/2059).
 
 A hierarchy, with the depth of each employee:
 
@@ -168,7 +170,7 @@ SELECT VALUE r.node FROM reach AS r
   SELECT VALUE x.n FROM r AS x
   ```
 
-  SQL:2023 also accepts a wider recursive query column (Syntax Rule 19.b.ii.2), casting a value derived from the working table to the narrower seed type, which may truncate a string or overflow, and widening any other column. Reporting it instead ensures that every supported query has the result specified by SQL:2023. Trino and Spark also reject such queries.
+  SQL:2023 also accepts a wider recursive query column (Syntax Rule 19.b.ii.2), casting a value derived from the working table to the narrower seed type, which may truncate a string or overflow, and widening any other column. Reporting it instead ensures that every supported query has the result specified by SQL:2023.
 
 ### Restrictions
 
@@ -188,7 +190,7 @@ A query violating the restrictions of SQL:2023 on recursive queries is reported 
 | The reference is not within `INTERSECT ALL` or `EXCEPT ALL`, or right of `EXCEPT` | | Syntax Rules 3.j.ix.5.D, 3.j.ix.5.E |
 | The reference is not on the null-producing side of an outer join | `FROM t LEFT JOIN r AS x ON ...` | Syntax Rules 3.j.ix.5.F, 3.j.ix.5.G |
 
-The recursive CTE name is only recognized as a reference when it is a `FROM` source, e.g. `FROM r AS x` or `FROM r.children AS c`; elsewhere (e.g. `WHERE EXISTS(r)`), it is not resolved (`VAR_REF_NOT_FOUND`).
+The recursive CTE name is only recognized as a reference when it is a `FROM` source, e.g. `FROM r AS x` or `FROM r.children AS c`; elsewhere (e.g. `WHERE EXISTS(r)`), it is not resolved (`VAR_REF_NOT_FOUND`); see [#2056](https://github.com/partiql/partiql-lang-kotlin/issues/2056).
 
 ### Not supported
 
@@ -202,6 +204,7 @@ Recursive queries that are valid, but use the following, are reported as `FEATUR
 * `GROUP BY`, `HAVING`, or `WINDOW` (without aggregate or window functions) in the recursive query;
 * a path with wildcard steps over the reference, e.g. `FROM r[*].a[*]`;
 * a column list over rows whose columns are not statically known, or have duplicate names;
+* when inlined (the default), a recursive CTE that references a variable of an enclosing query, or that contains a lateral join, e.g. `FROM r AS n, n.children AS c` ([#2058](https://github.com/partiql/partiql-lang-kotlin/issues/2058));
 * a recursive query column of a type wider than the seed column (see [Column types](#rules)).
 
-The `SEARCH` and `CYCLE` clauses (SQL:2023 Subclause 7.18) are not parsed, and are reported as syntax errors.
+The `SEARCH` and `CYCLE` clauses (SQL:2023 Subclause 7.18) are not parsed, and are reported as syntax errors. These limitations are tracked by [#2056](https://github.com/partiql/partiql-lang-kotlin/issues/2056).

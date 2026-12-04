@@ -212,6 +212,20 @@ class RecursiveWithTest {
     }
 
     @Test
+    fun `a delimited reference matches a regular element name exactly`() {
+        // As the typer resolves WITH list elements: `"r"` references the element `r`, but `"R"` does not.
+        val query = """WITH RECURSIVE r(n) AS ($SEED UNION ALL SELECT x.n + 1 FROM "r" AS x WHERE x.n < 3) SELECT VALUE x.n FROM r AS x"""
+        val (plan, errors) = plan(query)
+        assertTrue(errors.problems.isEmpty(), "Unexpected problems: ${errors.problems}")
+        assertTrue(plan.collect<RexWorkingTable>().isNotEmpty())
+
+        val other = """WITH RECURSIVE r(n) AS ($SEED UNION ALL SELECT x.n + 1 FROM "R" AS x WHERE x.n < 3) SELECT VALUE x.n FROM r AS x"""
+        val (otherPlan, otherErrors) = plan(other)
+        assertTrue(otherPlan.collect<RexWorkingTable>().isEmpty())
+        assertTrue(otherErrors.problems.any { it.code() == PError.VAR_REF_NOT_FOUND }, "Received: ${otherErrors.problems}")
+    }
+
+    @Test
     fun `a regular query name matches a delimited element name case-insensitively`() {
         val query = """
             WITH RECURSIVE "Cnt"(n) AS ($SEED UNION ALL SELECT c.n + 1 FROM cnt AS c WHERE c.n < 3)
@@ -459,7 +473,12 @@ class RecursiveWithTest {
             case(
                 "mutually recursive elements",
                 "WITH RECURSIVE a(n) AS ($SEED UNION ALL SELECT b.n FROM b), b(n) AS (SELECT a.n FROM a) SELECT VALUE a.n FROM a",
-                "mutually recursive WITH list elements",
+                "mutually recursive WITH list elements (a, b)",
+            ),
+            case(
+                "mutually recursive elements, and an element depending on them",
+                "WITH RECURSIVE c(n) AS (SELECT a.n FROM a), a(n) AS ($SEED UNION ALL SELECT b.n FROM b), b(n) AS (SELECT a.n FROM a) SELECT VALUE c.n FROM c",
+                "mutually recursive WITH list elements (a, b)",
             ),
             case(
                 "ORDER BY on the recursive element",

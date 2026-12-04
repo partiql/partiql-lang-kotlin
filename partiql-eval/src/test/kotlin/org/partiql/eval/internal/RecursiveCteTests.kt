@@ -11,15 +11,19 @@ import org.partiql.eval.compiler.PartiQLCompiler
 import org.partiql.parser.PartiQLParser
 import org.partiql.planner.PartiQLPlanner
 import org.partiql.spi.catalog.Catalog
+import org.partiql.spi.catalog.Name
 import org.partiql.spi.catalog.Session
+import org.partiql.spi.catalog.Table
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PRuntimeException
+import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * This test file tests recursive Common Table Expressions (WITH RECURSIVE).
@@ -61,6 +65,37 @@ class RecursiveCteTests {
         globals = listOf(vals),
         expectedCode = PError.INVALID_CHAR_VALUE_FOR_CAST,
     ).run()
+
+    /**
+     * The rows of the recursive operand are cast to the column types, i.e. the types of the seed (SQL:2023 Part 2,
+     * Subclause 7.17, General Rule 3.b). [SuccessTestCase] compares numbers by value, so the types are checked here.
+     */
+    @Test
+    fun `recursive rows have the type of the seed`() {
+        listOf(
+            // INTEGER rows of the recursive operand, cast to the BIGINT seed.
+            Triple("WITH RECURSIVE r(n) AS (SELECT CAST(1 AS BIGINT) FROM << 0 >> AS z UNION ALL SELECT CAST(x.n AS INT) + 1 FROM r AS x WHERE x.n < 3) SELECT VALUE x.n FROM r AS x", emptyList(), PType.BIGINT),
+            // Dynamically typed rows of the recursive operand, cast to the SMALLINT seed.
+            Triple("WITH RECURSIVE r(id) AS (SELECT CAST(1 AS SMALLINT) FROM << 0 >> AS z UNION ALL SELECT e.id FROM employees AS e INNER JOIN r ON e.manager = r.id) SELECT VALUE r.id FROM r", listOf(employees), PType.SMALLINT),
+            // Dynamically typed rows of the recursive operand, cast to the INTEGER seed.
+            Triple("WITH RECURSIVE t(n) AS (SELECT 1 FROM << 0 >> AS z UNION ALL SELECT e.dst FROM dag AS e, t WHERE e.src = t.n) SELECT VALUE t.n FROM t", listOf(dag), PType.INTEGER),
+        ).forEach { (query, globals, type) ->
+            val values = evaluate(query, globals)
+            assertTrue(values.isNotEmpty(), query)
+            assertEquals(listOf(type), values.map { it.type.code() }.distinct(), query)
+        }
+    }
+
+    private fun evaluate(query: String, globals: List<Global>): List<Datum> {
+        val statement = PartiQLParser.standard().parse(query).statements.single()
+        val catalog = Catalog.builder().name("default").apply {
+            globals.forEach { define(Table.standard(Name.of(it.name), it.type, it.value)) }
+        }.build()
+        val session = Session.builder().catalog("default").catalogs(catalog).build()
+        val plan = PartiQLPlanner.standard().plan(statement, session).plan
+        val result = DatumMaterialize.materialize(PartiQLCompiler.standard().prepare(plan, Mode.STRICT()).execute())
+        return result.toList()
+    }
 
     /**
      * There is no iteration limit (SQL:2023 Part 2, Subclause 7.17, NOTE 322), so a recursion without a fixpoint must
@@ -219,6 +254,33 @@ class RecursiveCteTests {
                 mode = Mode.PERMISSIVE(),
                 globals = listOf(vals),
                 expected = Datum.bagVararg(Datum.integer(1), Datum.missing()),
+            ),
+            SuccessTestCase(
+                name = "UNION DISTINCT keeps a NULL column and an absent (MISSING) column apart",
+                // Rows are tuples, so {'n': NULL} and {} are different rows. (In STRICT mode, `x.v` is an error.)
+                input = """
+                    WITH RECURSIVE r(n) AS (
+                        SELECT x.v AS v FROM << { 'v': NULL }, { 'w': 1 }, { 'v': NULL } >> AS x
+                        UNION
+                        SELECT y.n FROM r AS y WHERE false
+                    )
+                    SELECT VALUE y FROM r AS y;
+                """.trimIndent(),
+                mode = Mode.PERMISSIVE(),
+                expected = Datum.bagVararg(
+                    Datum.struct(Field.of("n", Datum.nullValue())),
+                    Datum.struct(),
+                ),
+            ),
+            SuccessTestCase(
+                name = "A non-recursive element references a later recursive element (documentation example)",
+                input = """
+                    WITH RECURSIVE evens(n) AS (SELECT VALUE {'n': x.n} FROM nums AS x WHERE x.n % 2 = 0),
+                                   nums(n) AS (SELECT 1 FROM << 0 >> AS z UNION ALL SELECT x.n + 1 FROM nums AS x WHERE x.n < 6)
+                    SELECT VALUE e.n FROM evens AS e;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                expected = Datum.bagVararg(Datum.integer(2), Datum.integer(4), Datum.integer(6)),
             ),
             SuccessTestCase(
                 name = "Counting with UNION ALL",
@@ -484,9 +546,9 @@ class RecursiveCteTests {
                 globals = listOf(dag),
                 expected = Datum.bagVararg(
                     Datum.integer(1),
-                    Datum.bigint(2),
-                    Datum.bigint(3),
-                    Datum.bigint(3),
+                    Datum.integer(2),
+                    Datum.integer(3),
+                    Datum.integer(3),
                 )
             ),
             SuccessTestCase(
@@ -528,8 +590,8 @@ class RecursiveCteTests {
                 globals = listOf(dag),
                 expected = Datum.bagVararg(
                     Datum.integer(1),
-                    Datum.bigint(2),
-                    Datum.bigint(3),
+                    Datum.integer(2),
+                    Datum.integer(3),
                 )
             ),
         )

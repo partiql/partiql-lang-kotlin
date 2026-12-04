@@ -393,7 +393,14 @@ public abstract class OperatorRewriter<C> implements OperatorVisitor<Operator, C
         return rel;
     }
 
+    /**
+     * Rewrites the seed and the recursive operand of {@code rel}, keeping its id, name, and set quantifier.
+     *
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
     @Override
+    @SuppressWarnings("deprecation")
     public Operator visitRecursiveUnion(@NotNull RelRecursiveUnion rel, C ctx) {
         // rewrite seed
         Rel seed = rel.getSeed();
@@ -940,7 +947,14 @@ public abstract class OperatorRewriter<C> implements OperatorVisitor<Operator, C
         return rex;
     }
 
+    /**
+     * A working table reference has no operands, so it is not rewritten.
+     *
+     * @deprecated This feature is experimental and is subject to change.
+     */
+    @Deprecated
     @Override
+    @SuppressWarnings("deprecation")
     public Operator visitWorkingTable(@NotNull RexWorkingTable rex, C ctx) {
         return rex;
     }

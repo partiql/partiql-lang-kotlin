@@ -22,7 +22,9 @@ import java.util.List;
  * produced by the previous iteration) when that is equivalent, e.g. when the recursive operand does not eliminate
  * duplicates.
  * </p>
+ * @deprecated This feature is experimental and is subject to change.
  */
+@Deprecated
 public abstract class RelRecursiveUnion extends RelBase {
 
     /**

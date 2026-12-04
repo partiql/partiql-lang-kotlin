@@ -16,7 +16,9 @@ import java.util.List;
  * element, and it evaluates to the rows produced by the previous iteration of the enclosing
  * {@link org.partiql.plan.rel.RelRecursiveUnion} having the same id.
  * </p>
+ * @deprecated This feature is experimental and is subject to change.
  */
+@Deprecated
 public abstract class RexWorkingTable extends RexBase {
 
     /**

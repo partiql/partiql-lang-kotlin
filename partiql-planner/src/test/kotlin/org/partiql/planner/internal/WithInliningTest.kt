@@ -24,8 +24,6 @@ import org.partiql.planner.util.PErrorCollector
 import org.partiql.spi.Context
 import org.partiql.spi.catalog.Catalog
 import org.partiql.spi.catalog.Session
-import org.partiql.spi.errors.PError
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -42,17 +40,6 @@ class WithInliningTest {
         .catalog("default")
         .catalogs(Catalog.builder().name("default").build())
         .build()
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("unsupported")
-    fun `unsupported inlined WITH list elements are reported`(name: String, query: String, feature: String) {
-        val errors = plan(query, PartiQLPlanner.standard())
-        val features = errors.errors
-            .filter { it.code() == PError.FEATURE_NOT_SUPPORTED }
-            .map { it.getOrNull("FEATURE_NAME", String::class.java)!! }
-        assertEquals(listOf(feature), features, "Received: ${errors.problems}")
-        assertTrue(errors.errors.none { it.code() == PError.INTERNAL_ERROR }, "Received: ${errors.problems}")
-    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("supported")
@@ -81,6 +68,7 @@ class WithInliningTest {
         private const val OUTER_REFERENCE = "WITH list element referencing a variable of an enclosing query"
         private const val LATERAL = "WITH list element containing a lateral (correlated) join"
 
+        // Planned without inlining. (When inlined, these are not checked for a non-recursive element.)
         private val unsupportedCases = listOf(
             Arguments.of(
                 "reference to a variable of an enclosing query",
@@ -98,9 +86,6 @@ class WithInliningTest {
                 LATERAL,
             ),
         )
-
-        @JvmStatic
-        fun unsupported() = unsupportedCases
 
         @JvmStatic
         fun unsupportedQueries() = unsupportedCases.map { it.get()[1] }

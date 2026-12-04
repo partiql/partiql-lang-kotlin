@@ -150,10 +150,12 @@ public interface OperatorVisitor<R, C> {
      * <p>
      * <b>NOTE:</b> This is experimental and subject to change without prior notice!
      * </p>
-     * @param rel
-     * @param ctx
-     * @return
+     * @param rel the recursive union.
+     * @param ctx the context.
+     * @return the result of visiting the recursive union.
+     * @deprecated This feature is experimental and is subject to change.
      */
+    @Deprecated
     default R visitRecursiveUnion(@NotNull RelRecursiveUnion rel, C ctx) {
         return defaultVisit(rel, ctx);
     }
@@ -295,10 +297,12 @@ public interface OperatorVisitor<R, C> {
      * <p>
      * <b>NOTE:</b> This is experimental and subject to change without prior notice!
      * </p>
-     * @param rex
-     * @param ctx
-     * @return
+     * @param rex the working table reference.
+     * @param ctx the context.
+     * @return the result of visiting the working table reference.
+     * @deprecated This feature is experimental and is subject to change.
      */
+    @Deprecated
     default R visitWorkingTable(@NotNull RexWorkingTable rex, C ctx) {
         return defaultVisit(rex, ctx);
     }

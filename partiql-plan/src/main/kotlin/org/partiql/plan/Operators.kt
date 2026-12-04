@@ -284,12 +284,14 @@ public interface Operators {
      * </p>
      * Create a [RelRecursiveUnion] instance for the body of a recursive WITH list element.
      *
-     * @param id
-     * @param name
-     * @param seed
-     * @param recursive
-     * @param all
-     * @return
+     * @deprecated This feature is experimental and is subject to change.
+     * @param id the identifier of the recursion, unique within the plan. Each [RexWorkingTable] in the recursive operand
+     * with the same id references the working table of this union.
+     * @param name the WITH list element (query) name.
+     * @param seed the non-recursive operand.
+     * @param recursive the recursive operand, which references the working table.
+     * @param all true for UNION ALL (keeping duplicate rows), false for UNION (DISTINCT).
+     * @return the recursive union.
      */
     public fun recursiveUnion(id: Int, name: String, seed: Rel, recursive: Rel, all: Boolean): RelRecursiveUnion =
         RelRecursiveUnion.create(id, name, seed, recursive, all)
@@ -534,10 +536,11 @@ public interface Operators {
      * </p>
      * Create a [RexWorkingTable] instance for the recursive self-reference of a recursive WITH list element.
      *
-     * @param id
-     * @param name
-     * @param type
-     * @return
+     * @deprecated This feature is experimental and is subject to change.
+     * @param id the identifier of the enclosing [RelRecursiveUnion] whose working table this references.
+     * @param name the WITH list element (query) name.
+     * @param type the type of the working table, a collection of the element's rows.
+     * @return the working table reference.
      */
     public fun workingTable(id: Int, name: String, type: PType): RexWorkingTable = RexWorkingTable.create(id, name, type)
 

@@ -320,7 +320,7 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
             return WithListElement(
                 node.name,
                 visitRex(node.representation, ctx),
-                node.columns,
+                node.columns ?: emptyList(),
             )
         }
 

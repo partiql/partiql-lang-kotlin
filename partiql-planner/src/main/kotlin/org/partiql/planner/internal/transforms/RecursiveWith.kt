@@ -71,7 +71,12 @@ internal object RecursiveWith {
     internal fun references(node: AstNode, name: Identifier.Simple): Boolean = sites(node, name).isNotEmpty()
 
     /**
-     * Returns true if the query names [a] and [b] are equivalent; a regular (unquoted) name is case-insensitive.
+     * Returns true if the query names [a] and [b] of two WITH list elements are equivalent (SQL:2023 Part 2, Subclause
+     * 7.17, Syntax Rule 3.c); a regular (unquoted) name is case-insensitive. E.g. `r` and `"R"` are equivalent, as a
+     * regular reference `r` would match both.
+     *
+     * This compares two element names. Whether a reference matches an element name is determined as by the typer, see
+     * [SiteCollector.matches].
      */
     internal fun equivalent(a: Identifier.Simple, b: Identifier.Simple): Boolean =
         a.text.equals(b.text, ignoreCase = a.isRegular || b.isRegular)
@@ -339,8 +344,12 @@ internal object RecursiveWith {
             else -> false
         }
 
-        // Consistent with the typer: a regular (unquoted) reference matches the element name case-insensitively.
-        private fun matches(identifier: Identifier.Simple): Boolean =
+        /**
+         * Returns true if the reference [identifier] matches the element name, as the typer resolves WITH list elements
+         * (see Scope.matchRoot): a regular (unquoted) reference matches case-insensitively, and a delimited one exactly.
+         * E.g. for an element `r`, the references `r`, `R`, and `"r"` match, but `"R"` does not.
+         */
+        fun matches(identifier: Identifier.Simple): Boolean =
             identifier.text.equals(name.text, ignoreCase = identifier.isRegular)
     }
 }

@@ -781,8 +781,10 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                     )
                 }
                 val typed = typeWithListElement(element, scope)
-                // An inlined element is re-typed where it is referenced; see [inliningProblem].
-                val problem = if (rewriteWith) inliningProblem(typed, boundary) else null
+                // An inlined recursive element is re-typed where it is referenced; see [inliningProblem]. A non-recursive
+                // element is not checked, to keep the behavior of plain WITH clauses.
+                val recursive = (typed.op as? Rex.Op.Select)?.rel?.op is Rel.Op.RecursiveUnion
+                val problem = if (rewriteWith && recursive) inliningProblem(typed, boundary) else null
                 val representation = when (problem) {
                     null -> typed
                     else -> errorRexAndReport(_listener, problem)
@@ -1016,7 +1018,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             if (rex.type == target || target.code() == PType.DYNAMIC) {
                 return rex
             }
-            val cast = env.resolveCast(rex, target) ?: return rex
+            // Unreachable: the declared types are only those the rows can be cast to (see [coercible]).
+            val cast = env.resolveCast(rex, target) ?: error("Cannot cast the column of type ${rex.type} to the column type $target")
             return rex(target, cast)
         }
 

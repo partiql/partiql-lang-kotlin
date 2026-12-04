@@ -943,7 +943,7 @@ internal object RelConverter {
                 }
             }
             val dependencies = elements.map { RecursiveWith.dependencies(it.asQuery, elements) }
-            val converted = orderByDependencies(dependencies).map { i ->
+            val converted = orderByDependencies(dependencies, elements.map { it.queryName.text }).map { i ->
                 val element = elements[i]
                 val name = element.queryName.text
                 val columnList = element.columnList
@@ -977,13 +977,16 @@ internal object RelConverter {
          * Returns the element indices in an order where each element follows the elements it depends on (excluding
          * itself). Ties keep the original order. Reports elements on a dependency cycle (mutual recursion).
          */
-        private fun orderByDependencies(dependencies: List<Set<Int>>): List<Int> {
+        private fun orderByDependencies(dependencies: List<Set<Int>>, names: List<String>): List<Int> {
             val ordered = mutableListOf<Int>()
             val remaining = dependencies.indices.toMutableList()
             while (remaining.isNotEmpty()) {
                 val next = remaining.firstOrNull { i -> dependencies[i].all { it == i || it in ordered } }
                 if (next == null) {
-                    env.listener.report(PErrors.featureNotSupported("mutually recursive WITH list elements"))
+                    // The remaining elements are on, or depend on, a dependency cycle.
+                    val cycle = remaining.filter { i -> remaining.any { j -> j != i && i in dependencies[j] && reaches(dependencies, i, j) } }
+                    val named = (cycle.ifEmpty { remaining }).joinToString(", ") { names[it] }
+                    env.listener.report(PErrors.featureNotSupported("mutually recursive WITH list elements ($named)"))
                     ordered.addAll(remaining)
                     break
                 }
@@ -991,6 +994,21 @@ internal object RelConverter {
                 remaining.remove(next)
             }
             return ordered
+        }
+
+        /**
+         * Returns true if element [from] depends, directly or indirectly, on element [to].
+         */
+        private fun reaches(dependencies: List<Set<Int>>, from: Int, to: Int): Boolean {
+            val seen = mutableSetOf<Int>()
+            val pending = ArrayDeque(listOf(from))
+            while (pending.isNotEmpty()) {
+                val i = pending.removeFirst()
+                if (!seen.add(i)) continue
+                if (to in dependencies[i]) return true
+                pending.addAll(dependencies[i])
+            }
+            return false
         }
 
         /**
