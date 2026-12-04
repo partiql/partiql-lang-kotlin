@@ -167,6 +167,13 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             "must not contain an outer reference or a subquery in its PARTITION BY or ORDER BY clause. " +
                 "Move it out of the window, e.g. into the select list or the WHERE clause"
 
+        /**
+         * The unsupported features of inlined WITH list elements (see `PartiQLPlannerBuilder.forceInlineWithClause`).
+         */
+        internal const val INLINED_LATERAL_JOIN = "WITH list element containing a lateral (correlated) join"
+        internal const val INLINED_OUTER_REFERENCE =
+            "WITH list element referencing a variable of an enclosing query, referenced other than as a FROM source of the query of its WITH clause"
+
         fun PType.static(): CompilerType = CompilerType(this)
 
         fun anyOf(types: Collection<PType>): PType? {
@@ -385,6 +392,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
      * @property outer represents the outer variable scopes of a query expression — only used by scan variable resolution.
      * @property strategy
      */
+    private fun PlanNode.containsCorrelate(): Boolean =
+        (this is Rel && op is Rel.Op.Correlate) || children.any { it.containsCorrelate() }
+
     private inner class RelTyper(
         private val outer: List<Scope>,
         private val strategy: Strategy,
@@ -764,9 +774,18 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // When inlining (`rewriteWith`), expose siblings via `withElements` so Scope.matchRoot inlines them;
             // otherwise expose them as named bindings, preserving the CTE name for consumers that keep the WITH clause).
             val elements = mutableListOf<Rel.Op.With.WithListElement>()
+            // The names of the inlined elements that reference a variable of an enclosing scope; see Scope.outerReferencing.
+            val outerReferencing = mutableSetOf<String>()
             node.elements.forEach { element ->
+                val boundary = Scope.Boundary()
                 val scope = if (rewriteWith) {
-                    Scope(schema = emptyList(), outer = outer, withElements = elements.toList())
+                    Scope(
+                        schema = emptyList(),
+                        outer = outer,
+                        withElements = elements.toList(),
+                        boundary = boundary,
+                        outerReferencing = outerReferencing.toSet(),
+                    )
                 } else {
                     Scope(
                         schema = elements.map { Rel.Binding(it.name, it.representation.type) },
@@ -775,7 +794,16 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                         isWith = true,
                     )
                 }
-                val representation = element.representation.type(TypeEnv(env, scope))
+                val typed = element.representation.type(TypeEnv(env, scope))
+                // An inlined element containing a lateral (correlated) join is not supported where it is inlined.
+                val representation = when {
+                    rewriteWith && typed.op !is Rex.Op.Err && typed.containsCorrelate() ->
+                        errorRexAndReport(_listener, PErrors.featureNotSupported(INLINED_LATERAL_JOIN))
+                    else -> typed
+                }
+                if (rewriteWith && boundary.outerReference) {
+                    outerReferencing.add(element.name)
+                }
                 elements.add(element.copy(representation = representation))
             }
             val withElements = if (rewriteWith) {
@@ -794,6 +822,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                 outer,
                 withElements,
                 isWith = true,
+                outerReferencing = outerReferencing.toSet(),
             )
             val input = RelTyper(newStack, Strategy.LOCAL).visitRel(node.input, node.input.type)
             val type = input.type
@@ -1358,6 +1387,14 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             val strategy = when (node.scope) {
                 Rex.Op.Var.Scope.DEFAULT -> strategy
                 Rex.Op.Var.Scope.LOCAL -> Strategy.LOCAL
+            }
+            // An inlined WITH list element with an outer reference resolves its variables in the scopes of its definition,
+            // which are only those of the reference for a FROM source of the query of its WITH clause (the element is then
+            // in the scope that encloses the FROM source's); see Scope.outerReferencing.
+            val reference = typeEnv.locals.outerReferencingElement(node.identifier.first())
+            val global = strategy == Strategy.GLOBAL && env.resolveTable(node.identifier) != null
+            if (reference != null && (reference.depth != 1 || reference.inDefinition) && !global) {
+                return errorRexAndReport(_listener, PErrors.featureNotSupported(INLINED_OUTER_REFERENCE))
             }
             val resolvedVar = typeEnv.resolve(node.identifier, strategy)
             if (resolvedVar == null) {

@@ -28,6 +28,34 @@ class CteTests {
     companion object {
         @JvmStatic
         fun successTestCases() = listOf(
+            // An inlined element referencing a variable of an enclosing query, referenced as a FROM source of the query of
+            // its WITH clause (see WithInliningTest).
+            SuccessTestCase(
+                name = "Outer reference in an element referenced in the FROM clause",
+                input = """
+                    SELECT VALUE (WITH a AS (SELECT VALUE o FROM << 1, 2 >> AS o WHERE o > c.k) SELECT VALUE COUNT(*) FROM a AS x)
+                    FROM << { 'k': 1 } >> AS c;
+                """.trimIndent(),
+                expected = Datum.bagVararg(Datum.bagVararg(Datum.bigint(1))),
+            ),
+            SuccessTestCase(
+                name = "Outer reference to a variable two queries out",
+                input = """
+                    SELECT VALUE (
+                        SELECT VALUE (WITH a AS (SELECT VALUE o FROM << 1, 2 >> AS o WHERE o > c.k) SELECT VALUE COUNT(*) FROM a AS x)
+                        FROM << 0 >> AS q
+                    ) FROM << { 'k': 1 } >> AS c;
+                """.trimIndent(),
+                expected = Datum.bagVararg(Datum.bagVararg(Datum.bagVararg(Datum.bigint(1)))),
+            ),
+            SuccessTestCase(
+                name = "Outer reference in an element referenced in the left operand of a join",
+                input = """
+                    SELECT VALUE (WITH a AS (SELECT VALUE o FROM << 1, 2 >> AS o WHERE o > c.k) SELECT VALUE [x, q] FROM a AS x, << 7 >> AS q)
+                    FROM << { 'k': 1 } >> AS c;
+                """.trimIndent(),
+                expected = Datum.bagVararg(Datum.bagVararg(Datum.array(listOf(Datum.integer(2), Datum.integer(7))))),
+            ),
             SuccessTestCase(
                 name = "Simple SFW",
                 input = """
