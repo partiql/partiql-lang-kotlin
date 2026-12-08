@@ -45,21 +45,25 @@ import org.partiql.planner.internal.ir.relOpSort
 import org.partiql.planner.internal.ir.relOpUnpivot
 import org.partiql.planner.internal.ir.relOpWindow
 import org.partiql.planner.internal.ir.relOpWindowWindowFunction
+import org.partiql.planner.internal.ir.relOpWithWithListElement
 import org.partiql.planner.internal.ir.relType
 import org.partiql.planner.internal.ir.rex
 import org.partiql.planner.internal.ir.rexOpCoalesce
 import org.partiql.planner.internal.ir.rexOpCollection
 import org.partiql.planner.internal.ir.rexOpErr
+import org.partiql.planner.internal.ir.rexOpLit
 import org.partiql.planner.internal.ir.rexOpMap
 import org.partiql.planner.internal.ir.rexOpMapEntry
 import org.partiql.planner.internal.ir.rexOpNullif
 import org.partiql.planner.internal.ir.rexOpPathIndex
 import org.partiql.planner.internal.ir.rexOpPathKey
 import org.partiql.planner.internal.ir.rexOpPivot
+import org.partiql.planner.internal.ir.rexOpSelect
 import org.partiql.planner.internal.ir.rexOpStruct
 import org.partiql.planner.internal.ir.rexOpStructField
 import org.partiql.planner.internal.ir.rexOpSubquery
 import org.partiql.planner.internal.ir.rexOpVarLocal
+import org.partiql.planner.internal.ir.rexOpWorkingTable
 import org.partiql.planner.internal.ir.statementQuery
 import org.partiql.planner.internal.ir.util.PlanRewriter
 import org.partiql.planner.internal.typer.DynamicTyper.Companion.getCommonSuperType
@@ -765,8 +769,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // otherwise expose them as named bindings, preserving the CTE name for consumers that keep the WITH clause).
             val elements = mutableListOf<Rel.Op.With.WithListElement>()
             node.elements.forEach { element ->
+                val boundary = Scope.Boundary()
                 val scope = if (rewriteWith) {
-                    Scope(schema = emptyList(), outer = outer, withElements = elements.toList())
+                    Scope(schema = emptyList(), outer = outer, withElements = elements.toList(), boundary = boundary)
                 } else {
                     Scope(
                         schema = elements.map { Rel.Binding(it.name, it.representation.type) },
@@ -775,7 +780,15 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                         isWith = true,
                     )
                 }
-                val representation = element.representation.type(TypeEnv(env, scope))
+                val typed = typeWithListElement(element, scope)
+                // An inlined recursive element is re-typed where it is referenced; see [inliningProblem]. A non-recursive
+                // element is not checked, to keep the behavior of plain WITH clauses.
+                val recursive = (typed.op as? Rex.Op.Select)?.rel?.op is Rel.Op.RecursiveUnion
+                val problem = if (rewriteWith && recursive) inliningProblem(typed, boundary) else null
+                val representation = when (problem) {
+                    null -> typed
+                    else -> errorRexAndReport(_listener, problem)
+                }
                 elements.add(element.copy(representation = representation))
             }
             val withElements = if (rewriteWith) {
@@ -798,6 +811,220 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             val input = RelTyper(newStack, Strategy.LOCAL).visitRel(node.input, node.input.type)
             val type = input.type
             return Rel(type, node.copy(elements = elements, input = input))
+        }
+
+        /**
+         * Returns the problem, if any, of inlining the typed [representation] of a WITH list element: the representation
+         * is re-typed where the element is referenced, where a resolved variable of an enclosing scope (an outer
+         * reference), or a lateral (correlated) join, of the representation does not refer to the same scope.
+         */
+        private fun inliningProblem(representation: Rex, boundary: Scope.Boundary): PError? = when {
+            representation.op is Rex.Op.Err -> null
+            boundary.outerReference -> PErrors.featureNotSupported("WITH list element referencing a variable of an enclosing query")
+            representation.containsCorrelate() -> PErrors.featureNotSupported("WITH list element containing a lateral (correlated) join")
+            else -> null
+        }
+
+        private fun PlanNode.containsCorrelate(): Boolean =
+            (this is Rel && op is Rel.Op.Correlate) || children.any { it.containsCorrelate() }
+
+        /**
+         * Types the representation of a WITH list element in [scope], then renames its columns per the column list.
+         */
+        private fun typeWithListElement(element: Rel.Op.With.WithListElement, scope: Scope): Rex {
+            val recursion = (element.representation.op as? Rex.Op.Select)?.rel?.op as? Rel.Op.RecursiveUnion
+            if (recursion == null) {
+                val representation = element.representation.type(TypeEnv(env, scope))
+                return when (element.representation.op) {
+                    // The element is invalid, and the problem has been reported.
+                    is Rex.Op.Err -> representation
+                    else -> renameColumns(representation, element)
+                }
+            }
+            return typeRecursiveElement(element, recursion, scope)
+        }
+
+        /**
+         * Types a recursive WITH list element, `seed UNION [ALL] recursive`.
+         *
+         * Every column has the type of the seed: the working table, and the recursive operand within which it is
+         * referenced, are typed once, with the seed type. The rows of the recursive operand are cast to the seed type,
+         * as specified for a recursively derived column (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 19.b.ii.2.C and
+         * General Rule 3.b), provided that the seed type is the common supertype of both types (or that the recursive
+         * type is dynamic). Otherwise, the query is reported as not supported, rather than casting a value to a
+         * narrower type (e.g. truncating a string), or widening the type of a column that is not recursively derived
+         * (Syntax Rule 19.b.ii.2.B); both would require the type of the working table to depend on the recursive
+         * operand. Therefore, an accepted query has the result specified by SQL:2023.
+         */
+        private fun typeRecursiveElement(element: Rel.Op.With.WithListElement, recursion: Rel.Op.RecursiveUnion, scope: Scope): Rex {
+            val seed = recursion.seed.type(scope.outer + listOf(scope))
+            val seedRow = seed.type.schema.single().type
+            val columns = element.columns
+            val seedProblem = if (columns != null) columnProblem(element, seedRow) else null
+            if (columns == null || seedProblem != null) {
+                // The columns cannot be renamed, nor cast. The problem has been reported, except for this one.
+                seedProblem?.let { _listener.report(it) }
+                val recursive = typeRecursiveOperand(element, recursion, scope, seedRow)
+                validateWorkingTableReferences(element, recursive)
+                return recursiveUnion(recursion, seed, recursive, seedRow)
+            }
+            val types = seedRow.fields.map { it.type }
+            val rowType = rowOf(columns, types)
+            val recursive = typeRecursiveOperand(element, recursion, scope, rowType)
+            validateWorkingTableReferences(element, recursive)
+            val renamedSeed = renameColumns(seed, columns, types)
+            val recursiveRow = recursive.type.schema.single().type
+            val recursiveProblem = columnProblem(element, recursiveRow)
+            if (recursiveProblem != null) {
+                // The recursive rows cannot be renamed, nor cast.
+                _listener.report(recursiveProblem)
+                return recursiveUnion(recursion, renamedSeed, recursive, rowType)
+            }
+            recursiveRow.fields.forEachIndexed { i, field ->
+                if (!coercible(field.type, types[i])) {
+                    val problem = PErrors.featureNotSupported(
+                        "recursive operand column '${columns[i]}' of type ${field.type}, which is not the type of the " +
+                            "non-recursive operand (${types[i]}) or narrower; cast the non-recursive operand column to the wider type"
+                    )
+                    return errorRexAndReport(_listener, problem)
+                }
+            }
+            return recursiveUnion(recursion, renamedSeed, renameColumns(recursive, columns, types), rowType)
+        }
+
+        /**
+         * Returns true if the values of type [operand] are cast to [target]: if [target] is the common supertype of both,
+         * the cast does not lose information. If [operand] is dynamic, the values are cast at evaluation, which may round
+         * (e.g. 2.5 to an INTEGER) or fail (e.g. a value out of the range of the target type: an error in STRICT mode,
+         * and MISSING in PERMISSIVE mode).
+         */
+        private fun coercible(operand: CompilerType, target: CompilerType): Boolean = when {
+            operand == target || target.code() == PType.DYNAMIC || operand.code() == PType.DYNAMIC -> true
+            else -> getCommonSuperType(target, operand)?.let { it == target } ?: false
+        }
+
+        /**
+         * Types the recursive operand of [recursion], where the element name refers to a working table of [rowType].
+         */
+        private fun typeRecursiveOperand(element: Rel.Op.With.WithListElement, recursion: Rel.Op.RecursiveUnion, scope: Scope, rowType: CompilerType): Rel {
+            val workingTable = rex(CompilerType(PType.bag(rowType)), rexOpWorkingTable(recursion.id, recursion.name))
+            val self = relOpWithWithListElement(element.name, workingTable, null)
+            val recursiveScope = scope.copy(withElements = scope.withElements + self)
+            return recursion.recursive.type(scope.outer + listOf(recursiveScope))
+        }
+
+        private fun rowOf(columns: List<String>, types: List<CompilerType>): CompilerType =
+            CompilerType(PType.row(columns.zip(types).map { (column, type) -> CompilerType.PTypeField(column, type) }))
+
+        private fun recursiveUnion(recursion: Rel.Op.RecursiveUnion, seed: Rel, recursive: Rel, rowType: CompilerType): Rex {
+            val type = Rel.Type(listOf(Rel.Binding("_0", rowType)), props = emptySet())
+            val rel = rel(type, recursion.copy(seed = seed, recursive = recursive))
+            val constructor = rex(rowType, rexOpVarLocal(0, 0))
+            return rex(CompilerType(PType.bag(rowType)), rexOpSelect(constructor, rel))
+        }
+
+        /**
+         * Validates the resolved references to the working table in the (typed) recursive operand. This complements the
+         * syntactic checks of [RecursiveWith], which only consider FROM sources, as an element name may also be
+         * referenced elsewhere, e.g. `x IS NULL`.
+         *
+         * The recursive operand must reference the working table at most once (linear recursion; SQL:2023 Part 2,
+         * Subclause 7.17, Syntax Rules 3.j.ix.2 and 3.j.x).
+         */
+        private fun validateWorkingTableReferences(element: Rel.Op.With.WithListElement, recursive: Rel) {
+            if (countWorkingTables(recursive) > 1) {
+                val problem = "the recursive reference must appear at most once in a recursive operand (linear recursion)"
+                _listener.report(PErrors.invalidRecursiveQuery(element.name, problem))
+            }
+        }
+
+        private fun countWorkingTables(node: PlanNode): Int = when {
+            node is Rex && node.op is Rex.Op.WorkingTable -> 1
+            else -> node.children.sumOf { countWorkingTables(it) }
+        }
+
+        /**
+         * Renames the columns of a typed WITH list element representation (a collection of rows) per its column list.
+         */
+        private fun renameColumns(rex: Rex, element: Rel.Op.With.WithListElement): Rex {
+            if (element.columns == null) {
+                return rex
+            }
+            val input = rel(Rel.Type(listOf(Rel.Binding("_0", getElementTypeForFromSource(rex.type))), props = emptySet()), relOpScan(rex, isPathWildcard = false))
+            val renamed = renameColumns(input, element)
+            val rowType = renamed.type.schema.single().type
+            val constructor = rex(rowType, rexOpVarLocal(0, 0))
+            return rex(CompilerType(PType.bag(rowType)), rexOpSelect(constructor, renamed))
+        }
+
+        /**
+         * Renames the columns of the rows produced by [input] (a relation with a single binding) per the column list of
+         * [element], i.e. the i-th column of each row is renamed to the i-th column name.
+         *
+         * This requires the columns to be statically known, i.e. the rows must be of type ROW.
+         */
+        private fun renameColumns(input: Rel, element: Rel.Op.With.WithListElement): Rel {
+            val columns = element.columns ?: return input
+            val rowType = input.type.schema.single().type
+            val problem = columnProblem(element, rowType)
+            if (problem != null) {
+                _listener.report(problem)
+                return input
+            }
+            return renameColumns(input, columns, rowType.fields.map { it.type })
+        }
+
+        /**
+         * Returns the problem, if any, of renaming the columns of rows of [rowType] per the column list of [element]
+         * (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 3.d.ii). Duplicate names in the column list are reported by
+         * RelConverter. Renaming requires statically known columns, with distinct names.
+         */
+        private fun columnProblem(element: Rel.Op.With.WithListElement, rowType: CompilerType): PError? {
+            val columns = element.columns ?: return null
+            return when {
+                rowType.code() != PType.ROW ->
+                    PErrors.featureNotSupported("WITH column list for a query whose columns are not statically known ($rowType)")
+                rowType.fields.size != columns.size ->
+                    PErrors.invalidRecursiveQuery(element.name, "the column list has ${columns.size} column(s), but the query produces ${rowType.fields.size}")
+                rowType.fields.map { it.name }.toSet().size != columns.size ->
+                    PErrors.featureNotSupported("WITH column list for a query producing duplicate column names")
+                else -> null
+            }
+        }
+
+        /**
+         * Renames the i-th column of the rows produced by [input] (a relation with a single binding of type ROW) to
+         * the i-th of [columns], and casts it to the i-th of [types] (SQL:2023 Part 2, Subclause 7.17, General Rule 3.b).
+         */
+        private fun renameColumns(input: Rel, columns: List<String>, types: List<CompilerType>): Rel {
+            val rowType = input.type.schema.single().type
+            val row = rex(rowType, rexOpVarLocal(0, 0))
+            val fields = rowType.fields.toList().mapIndexed { i, field ->
+                val key = rex(CompilerType(PType.string()), rexOpLit(Datum.string(columns[i])))
+                val path = rex(field.type, rexOpPathKey(row, rex(CompilerType(PType.string()), rexOpLit(Datum.string(field.name)))))
+                rexOpStructField(key, cast(path, types[i]))
+            }
+            val newRowType = rowOf(columns, types)
+            val projection = rex(newRowType, rexOpStruct(fields))
+            val type = Rel.Type(listOf(Rel.Binding("_0", newRowType)), props = emptySet())
+            return rel(type, relOpProject(input, listOf(projection)))
+        }
+
+        private fun cast(rex: Rex, target: CompilerType): Rex {
+            if (rex.type == target || target.code() == PType.DYNAMIC) {
+                return rex
+            }
+            // Unreachable: the declared types are only those the rows can be cast to (see [coercible]).
+            val cast = env.resolveCast(rex, target) ?: error("Cannot cast the column of type ${rex.type} to the column type $target")
+            return rex(target, cast)
+        }
+
+        override fun visitRelOpRecursiveUnion(node: Rel.Op.RecursiveUnion, ctx: Rel.Type?): Rel {
+            // The (re-)typing of an already typed recursive union, e.g. when a WITH list element is inlined.
+            // The working table type has been determined when typing the WITH clause, see [typeWithListElement].
+            val seed = visitRel(node.seed, node.seed.type)
+            val recursive = visitRel(node.recursive, node.recursive.type)
+            return rel(ctx!!, node.copy(seed = seed, recursive = recursive))
         }
 
         override fun visitRelOpExcept(node: Rel.Op.Except, ctx: Rel.Type?): Rel {
@@ -1374,6 +1601,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         }
 
         override fun visitRexOpVarGlobal(node: Rex.Op.Var.Global, ctx: CompilerType?): Rex = rex(node.ref.type, node)
+
+        // The working table type is assigned when typing the WITH clause, see [RelTyper.typeWithListElement].
+        override fun visitRexOpWorkingTable(node: Rex.Op.WorkingTable, ctx: CompilerType?): Rex = rex(ctx!!, node)
 
         /**
          * TODO: Create a function signature for the Rex.Op.Path.Index to get automatic coercions.

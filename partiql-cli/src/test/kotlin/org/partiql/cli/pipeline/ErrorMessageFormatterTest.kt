@@ -153,6 +153,19 @@ class ErrorMessageFormatterTest {
     }
 
     @Test
+    fun `formats an invalid recursive query`() {
+        listOf(
+            mapOf("NAME" to "cnt", "MESSAGE" to "a column list is required for each element of a WITH RECURSIVE clause") to
+                "e: [semantic] Invalid recursive query cnt: a column list is required for each element of a WITH RECURSIVE clause.",
+            mapOf("MESSAGE" to "LIMIT is not allowed") to "e: [semantic] Invalid recursive query: LIMIT is not allowed.",
+            emptyMap<String, Any>() to "e: [semantic] Invalid recursive query.",
+        ).forEach { (properties, expected) ->
+            val error = PError(PError.INVALID_RECURSIVE_QUERY, Severity.ERROR(), PErrorKind.SEMANTIC(), null, properties)
+            assertEquals(expected, ErrorMessageFormatter.message(error))
+        }
+    }
+
+    @Test
     fun `lists expected string types without their default length`() {
         val error = PError(
             PError.TYPE_UNEXPECTED,
