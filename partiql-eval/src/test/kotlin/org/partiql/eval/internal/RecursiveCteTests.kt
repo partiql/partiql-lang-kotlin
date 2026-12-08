@@ -364,6 +364,17 @@ class RecursiveCteTests {
                 expected = Datum.bagVararg(Datum.integer(1), Datum.missing()),
             ),
             SuccessTestCase(
+                name = "A WITH RECURSIVE clause without a recursive element",
+                input = """
+                    WITH RECURSIVE
+                        b(m) AS (SELECT a.n * 10 FROM a),
+                        a(n) AS (SELECT x FROM << 1, 2 >> AS x)
+                    SELECT VALUE b.m FROM b;
+                """.trimIndent(),
+                mode = Mode.STRICT(),
+                expected = Datum.bagVararg(Datum.integer(10), Datum.integer(20)),
+            ),
+            SuccessTestCase(
                 name = "Counting with UNION ALL",
                 input = """
                     WITH RECURSIVE cnt(n) AS (
@@ -485,28 +496,6 @@ class RecursiveCteTests {
                     Datum.integer(1),
                     Datum.integer(2),
                     Datum.integer(2),
-                )
-            ),
-            SuccessTestCase(
-                name = "Multiple non-recursive and recursive operands",
-                input = """
-                    WITH RECURSIVE t(n) AS (
-                        SELECT 1 FROM << 0 >> AS z
-                        UNION ALL
-                        SELECT 10 FROM << 0 >> AS z
-                        UNION ALL
-                        SELECT t.n + 1 FROM t WHERE t.n < 2
-                        UNION ALL
-                        SELECT t.n + 100 FROM t WHERE t.n = 10
-                    )
-                    SELECT VALUE t.n FROM t;
-                """.trimIndent(),
-                mode = Mode.STRICT(),
-                expected = Datum.bagVararg(
-                    Datum.integer(1),
-                    Datum.integer(10),
-                    Datum.integer(2),
-                    Datum.integer(110),
                 )
             ),
             SuccessTestCase(

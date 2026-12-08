@@ -156,7 +156,7 @@ SELECT VALUE r.node FROM reach AS r
   SELECT VALUE e.n FROM evens AS e
   -- <<2, 4, 6>>
   ```
-* **Several seeds and recursive queries**: the query may union several non-recursive and recursive queries, in any order, e.g. `seed1 UNION ALL seed2 UNION ALL recursive1 UNION ALL recursive2`, with the same set quantifier.
+* **Basic form**: a recursive CTE is a `UNION ALL` or `UNION` (`UNION DISTINCT`) of one non-recursive query (the seed), followed by one recursive query. The recursive query must come second, as SQL engines require (SQL:2023 allows either order); otherwise, the query is reported as `INVALID_RECURSIVE_QUERY`. Several non-recursive or recursive queries, e.g. `seed1 UNION ALL seed2 UNION ALL recursive`, are valid SQL:2023 but are reported as `FEATURE_NOT_SUPPORTED`, as SQL engines differ on them: e.g. Redshift supports one of each, and Trino a single recursive query.
 * **Column types**: every column has the type of the corresponding column of the seed. The rows of the recursive query are cast to it (General Rule 3.b) if the type of the recursive query column is the same or narrower (e.g. `INT` for a `BIGINT` seed column), so that the cast does not lose information, or if it is dynamic (e.g. a column of schemaless data). A dynamic value is cast at evaluation, which may round (e.g. `2.5` to `2` for an `INT` seed column) or fail (a value out of the range of the seed column type is an error in STRICT mode, and MISSING in PERMISSIVE mode). A recursive query column of a wider type is reported as `FEATURE_NOT_SUPPORTED`; cast the seed column to the wider type:
 
   ```sql
@@ -174,7 +174,7 @@ SELECT VALUE r.node FROM reach AS r
 
 ### Restrictions
 
-A query violating the restrictions of SQL:2023 on recursive queries is reported as `INVALID_RECURSIVE_QUERY`:
+A query violating the restrictions of SQL:2023 on recursive queries, or the order of the operands that PartiQL requires, is reported as `INVALID_RECURSIVE_QUERY`:
 
 | Restriction | Example | SQL:2023 Subclause 7.17 |
 |---|---|---|
@@ -183,6 +183,7 @@ A query violating the restrictions of SQL:2023 on recursive queries is reported 
 | The column list has distinct names, one per column | `r(n, N)`, or `r(n, m)` over one column | Syntax Rule 3.d.ii |
 | No `WITH RECURSIVE` within a CTE of `WITH RECURSIVE` | | Syntax Rule 3.h |
 | A recursive CTE is a `UNION` with a non-recursive (seed) query | `WITH RECURSIVE r(n) AS (SELECT x.n + 1 FROM r AS x)` | Syntax Rule 3.j.vii |
+| The non-recursive query comes before the recursive query | `WITH RECURSIVE r(n) AS (SELECT x.n + 1 FROM r AS x WHERE x.n < 3 UNION ALL SELECT 1 FROM t)` | PartiQL (SQL:2023 allows either order) |
 | The recursive query references the CTE at most once (linear recursion) | `FROM r AS a, r AS b` | Syntax Rules 3.j.ix.2, 3.j.x |
 | No `LIMIT` on the CTE, the recursive query, or a query over the reference | `... UNION ALL SELECT x.n + 1 FROM r AS x LIMIT 3` | Syntax Rules 3.j.ix.3, 3.j.ix.4 |
 | The reference is not within a subquery | `WHERE EXISTS (SELECT * FROM r AS x)` | Syntax Rule 3.j.ix.5.B |
@@ -197,6 +198,7 @@ The recursive CTE name is only recognized as a reference when it is a `FROM` sou
 Recursive queries that are valid, but use the following, are reported as `FEATURE_NOT_SUPPORTED`:
 
 * mutually recursive CTEs, e.g. `a` references `b`, and `b` references `a`;
+* several non-recursive or several recursive queries, e.g. `seed1 UNION ALL seed2 UNION ALL recursive` (see [Basic form](#rules));
 * `ORDER BY` or `OFFSET` on a recursive CTE or its recursive query;
 * a `WITH` clause within a recursive CTE;
 * a recursive CTE whose top-level set operator is not `UNION` (e.g. `(seed UNION ALL recursive) EXCEPT t`), or that mixes `UNION ALL` and `UNION`, or is an `OUTER UNION`;

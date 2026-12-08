@@ -396,6 +396,16 @@ class RecursiveWithTest {
                 "must be of the form",
             ),
             case(
+                "recursive query before the non-recursive query",
+                "WITH RECURSIVE x(n) AS (SELECT x.n + 1 FROM x WHERE x.n < 3 UNION ALL $SEED) SELECT * FROM x",
+                "the non-recursive query must come before the recursive query",
+            ),
+            case(
+                "recursive query before the non-recursive query, under UNION DISTINCT",
+                "WITH RECURSIVE x(n) AS (SELECT x.n + 1 FROM x WHERE x.n < 3 UNION $SEED) SELECT * FROM x",
+                "the non-recursive query must come before the recursive query",
+            ),
+            case(
                 "no non-recursive operand",
                 "WITH RECURSIVE x(n) AS (SELECT a.n FROM x AS a UNION ALL SELECT b.n FROM x AS b) SELECT * FROM x",
                 "must be of the form",
@@ -499,6 +509,22 @@ class RecursiveWithTest {
          */
         @JvmStatic
         fun unsupportedRecursiveQueries() = listOf(
+            // Only the basic form, `seed UNION [ALL] recursive`, is supported.
+            case(
+                "several non-recursive operands",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT 10 FROM << 0 >> AS z UNION ALL SELECT x.n + 1 FROM x WHERE x.n < 3) SELECT * FROM x",
+                "several non-recursive operands",
+            ),
+            case(
+                "several recursive operands",
+                "WITH RECURSIVE x(n) AS ($SEED UNION ALL SELECT x.n + 1 FROM x WHERE x.n < 3 UNION ALL SELECT x.n + 10 FROM x WHERE x.n < 2) SELECT * FROM x",
+                "several recursive operands",
+            ),
+            case(
+                "several non-recursive operands under UNION DISTINCT",
+                "WITH RECURSIVE x(n) AS ($SEED UNION SELECT 10 FROM << 0 >> AS z UNION SELECT x.n + 1 FROM x WHERE x.n < 3) SELECT * FROM x",
+                "several non-recursive operands",
+            ),
             // The recursive operand would widen the type of the seed.
             case(
                 "recursively derived column of a wider type",

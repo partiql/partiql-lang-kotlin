@@ -924,24 +924,18 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         }
 
         /**
-         * Validates the resolved references to the working table in each recursive operand of [recursive] (the typed
-         * UNION ALL of the recursive operands). This complements the syntactic checks of [RecursiveWith], which only
-         * consider FROM sources, as an element name may also be referenced elsewhere, e.g. `x IS NULL`.
+         * Validates the resolved references to the working table in the (typed) recursive operand. This complements the
+         * syntactic checks of [RecursiveWith], which only consider FROM sources, as an element name may also be
+         * referenced elsewhere, e.g. `x IS NULL`.
          *
-         * Each recursive operand must reference the working table at most once (linear recursion; SQL:2023 Part 2,
+         * The recursive operand must reference the working table at most once (linear recursion; SQL:2023 Part 2,
          * Subclause 7.17, Syntax Rules 3.j.ix.2 and 3.j.x).
          */
         private fun validateWorkingTableReferences(element: Rel.Op.With.WithListElement, recursive: Rel) {
-            if (recursiveOperands(recursive).any { countWorkingTables(it) > 1 }) {
+            if (countWorkingTables(recursive) > 1) {
                 val problem = "the recursive reference must appear at most once in a recursive operand (linear recursion)"
                 _listener.report(PErrors.invalidRecursiveQuery(element.name, problem))
             }
-        }
-
-        // The recursive operands are combined by UNION ALL, see RelConverter; an operand itself is never a UNION.
-        private fun recursiveOperands(rel: Rel): List<Rel> = when (val op = rel.op) {
-            is Rel.Op.Union -> recursiveOperands(op.lhs) + recursiveOperands(op.rhs)
-            else -> listOf(rel)
         }
 
         private fun countWorkingTables(node: PlanNode): Int = when {

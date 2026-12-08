@@ -1085,21 +1085,16 @@ internal object RelConverter {
                 }
                 return errorRex(problem)
             }
-            val seeds = operands.seeds.map { visitIfQuerySet(it) }
-            val recursives = operands.recursives.map { visitIfQuerySet(it) }
+            val seed = visitIfQuerySet(operands.seed)
+            val recursive = visitIfQuerySet(operands.recursive)
             // Syntax Rule 3.j.ix.5.C: no aggregate (set function) or window function over the recursive reference.
-            val aggregates = recursives.any { rel ->
-                rel.containsOp { (it is Rel.Op.Aggregate && it.calls.isNotEmpty()) || it is Rel.Op.Window }
-            }
+            val aggregates = recursive.containsOp { (it is Rel.Op.Aggregate && it.calls.isNotEmpty()) || it is Rel.Op.Window }
             if (aggregates) {
                 return errorRex(PErrors.invalidRecursiveQuery(name, "a recursive operand must not contain aggregate or window functions"))
             }
             // Otherwise, e.g. GROUP BY without aggregate functions, the query is valid, but not supported.
-            val grouped = operands.recursives.any { operand ->
-                val sfw = (operand as ExprQuerySet).body as QueryBody.SFW
-                sfw.groupBy != null || sfw.having != null || sfw.window != null
-            }
-            if (grouped) {
+            val sfw = operands.recursive.body as QueryBody.SFW
+            if (sfw.groupBy != null || sfw.having != null || sfw.window != null) {
                 return errorRex(PErrors.featureNotSupported("GROUP BY, HAVING, or WINDOW clause in a recursive operand"))
             }
             val setq = when (operands.setq?.code()) {
@@ -1107,8 +1102,6 @@ internal object RelConverter {
                 else -> org.partiql.planner.internal.ir.SetQuantifier.DISTINCT
             }
             val type = Rel.Type(listOf(Rel.Binding("_0", ANY, null)), props = emptySet())
-            val seed = seeds.reduce { lhs, rhs -> unionAll(lhs, rhs) }
-            val recursive = recursives.reduce { lhs, rhs -> unionAll(lhs, rhs) }
             val op = Rel.Op.RecursiveUnion(env.nextRecursionId(), name, setq, seed, recursive)
             val constructor = rex(ANY, rexOpVarLocal(0, 0))
             return rex(BAG, rexOpSelect(constructor, rel(type, op)))
@@ -1120,12 +1113,6 @@ internal object RelConverter {
         private fun errorRex(problem: PError): Rex {
             env.listener.report(problem)
             return rex(ANY, rexOpErr(problem))
-        }
-
-        private fun unionAll(lhs: Rel, rhs: Rel): Rel {
-            val type = Rel.Type(listOf(Rel.Binding("_0", ANY, null)), props = emptySet())
-            val op = Rel.Op.Union(org.partiql.planner.internal.ir.SetQuantifier.ALL, false, lhs, rhs)
-            return rel(type, op)
         }
 
         /**

@@ -41,16 +41,17 @@ import org.partiql.planner.internal.util.BinderUtils.toBinder
  * `FROM x.children AS c`. This mirrors how WITH list elements are resolved by the typer.
  *
  * A query violating the syntax rules is reported as invalid, whereas a valid query that is not (yet) supported is
- * reported as such; see [Violation].
+ * reported as such; see [Violation]. As an exception, a recursive operand preceding the non-recursive one is reported
+ * as invalid, as SQL engines require the non-recursive one first.
  */
 internal object RecursiveWith {
 
     /**
-     * A recursive WITH list element split into its non-recursive (seed) and recursive operands of the top-level UNION.
+     * A recursive WITH list element split into the non-recursive (seed) and recursive operands of its top-level UNION.
      */
     internal class Operands(
-        val seeds: List<Expr>,
-        val recursives: List<Expr>,
+        val seed: Expr,
+        val recursive: ExprQuerySet,
         val setq: SetQuantifier?,
     )
 
@@ -118,11 +119,14 @@ internal object RecursiveWith {
     }
 
     /**
-     * Splits the query of a recursive WITH list element into the operands of its top-level UNION [ALL]. Operands of
-     * nested UNIONs having the same set quantifier are flattened, e.g. `a UNION ALL b UNION ALL c` has three operands.
+     * Splits the query of a recursive WITH list element into the non-recursive and recursive operands of its top-level
+     * UNION [ALL].
      *
-     * The supported form is `<non-recursive query> UNION [ALL] <recursive query>`, where each recursive operand is a
-     * SELECT query. Other valid forms (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 3.j) are reported as unsupported.
+     * The supported form is `<non-recursive query> UNION [ALL] <recursive query>`, with one operand of each, in that
+     * order, where the recursive operand is a SELECT query. The operands of nested UNIONs having the same set quantifier
+     * are flattened (e.g. `a UNION ALL b UNION ALL c` has three operands) and validated, so that a query violating a
+     * syntax rule is reported as invalid, before several operands are reported as unsupported. Other valid forms
+     * (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 3.j) are reported as unsupported.
      */
     internal fun split(element: WithListElement): Operands {
         val query = element.asQuery
@@ -158,6 +162,11 @@ internal object RecursiveWith {
             operands.forEach { checkSetOps(it, name) }
             unsupported("recursive query whose non-recursive operand is within a nested set operation")
         }
+        // The non-recursive query comes first, as SQL engines require (e.g. Spark: "The first child needs to be the
+        // anchor term"), though SQL:2023 (Syntax Rule 3.j.vii) allows either order.
+        if (references(operands.first(), name)) {
+            invalid("the non-recursive query must come before the recursive query: <non-recursive query> UNION [ALL] <recursive query>")
+        }
         for (operand in recursives) {
             if (operand is ExprQuerySet && operand.body is QueryBody.SFW) {
                 validate(operand, name)
@@ -166,7 +175,16 @@ internal object RecursiveWith {
                 unsupported("recursive operand that is not a SELECT query")
             }
         }
-        return Operands(seeds, recursives, setq)
+        // SQL:2023 allows several of each, but engines differ (e.g. Redshift allows one of each, and Trino a single
+        // recursive operand), so only the basic form, `seed UNION [ALL] recursive`, is supported.
+        if (seeds.size > 1) {
+            unsupported("several non-recursive operands in a recursive WITH list element")
+        }
+        if (recursives.size > 1) {
+            unsupported("several recursive operands in a recursive WITH list element")
+        }
+        // A recursive operand is a SELECT query, see above.
+        return Operands(seeds.single(), recursives.single() as ExprQuerySet, setq)
     }
 
     /**
