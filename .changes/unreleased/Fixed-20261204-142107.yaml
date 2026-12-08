@@ -1,0 +1,5 @@
+kind: Fixed
+body: An inlined `WITH` list element that would resolve its variables in the wrong scope, i.e. one containing a lateral join, or referencing a variable of an enclosing query other than as a `FROM` source of its `WITH` query, now reports `FEATURE_NOT_SUPPORTED` instead of an internal error or a wrong result.
+time: 2026-12-04T14:21:07.148826-08:00
+custom:
+    Author: xd1313113

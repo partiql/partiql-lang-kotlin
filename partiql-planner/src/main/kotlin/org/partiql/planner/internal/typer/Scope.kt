@@ -29,16 +29,50 @@ internal data class Scope(
      * Non-null if this is the scope of an inlined WITH list element; see [Boundary].
      */
     val boundary: Boundary? = null,
+    /**
+     * The names of the (non-recursive) [withElements] whose definition references a variable of an enclosing scope.
+     *
+     * An element is inlined where it is referenced, and the variables of its definition are resolved relative to the
+     * scope of the definition. So such an element can only be inlined where its variables resolve to the same scopes:
+     * as a FROM source of the query of its WITH clause; see [outerReferencingElement].
+     */
+    val outerReferencing: Set<String> = emptySet(),
 ) {
 
     /**
      * Records whether the definition of an inlined WITH list element references a variable of an enclosing scope (an
-     * outer reference). An inlined definition is re-typed where the element is referenced, where such a variable may
-     * not be in the same scope; therefore, this is not supported. References to enclosing WITH list elements are
-     * themselves inlined, and are not outer references.
+     * outer reference). The variables of an inlined definition are resolved relative to the scope of the definition,
+     * which may not be that of the reference: such a recursive element is not supported, and such a non-recursive
+     * element is only supported where it resolves its variables to the same scopes (see [outerReferencing]).
+     * References to enclosing WITH list elements are themselves inlined, and are not outer references.
      */
     internal class Boundary {
         var outerReference: Boolean = false
+    }
+
+    /**
+     * A reference to one of the [outerReferencing] WITH list elements.
+     *
+     * @property depth the depth of the scope of the element, relative to the scope of the reference.
+     * @property inDefinition true if the reference is within the definition of another inlined element.
+     */
+    internal class OuterReferencingElement(val depth: Int, val inDefinition: Boolean)
+
+    /**
+     * Returns the reference to one of the [outerReferencing] WITH list elements that [name] resolves to, or null if it
+     * resolves to another element or binding, or not at all. This follows the resolution of [matchRoot]: the elements
+     * of a scope, then its bindings, then the enclosing scope.
+     */
+    fun outerReferencingElement(name: Identifier.Simple, depth: Int = 0, inDefinition: Boolean = false): OuterReferencingElement? {
+        val within = inDefinition || boundary != null
+        val element = withElements.firstOrNull { name.matches(it.name) }
+        if (element != null) {
+            return if (element.name in outerReferencing) OuterReferencingElement(depth, within) else null
+        }
+        if (schema.any { name.matches(it.name) }) {
+            return null
+        }
+        return outer.lastOrNull()?.outerReferencingElement(name, depth + 1, within)
     }
 
     /**
