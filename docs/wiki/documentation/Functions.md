@@ -324,7 +324,7 @@ COALESCE(missing, 1)       -- 1
 
 ### DATE_ADD -- since v0.1.0
 
-Given a data part, a quantity and a timestamp, returns an updated timestamp by altering datetime part by quantity
+Given a datetime part, a quantity and a datetime value, returns an updated datetime value by altering the datetime part by quantity
 
 Signature 
 : `DATE_ADD: DateTimePart Integer Datetime -> Datetime`
@@ -341,14 +341,20 @@ Where `DateTimePart` is one of
 * `minute`
 * `second`
 
+The accepted `DateTimePart` values depend on the type of the datetime argument:
+
+* `DATE`: `year`, `month`, `day`
+* `TIME` and `TIME WITH TIME ZONE`: `hour`, `minute`, `second`
+* `TIMESTAMP` and `TIMESTAMP WITH TIME ZONE`: all of the above
+
 Header
-: `DATE_ADD(dp, q, timestamp)`
+: `DATE_ADD(dp, q, datetime)`
 
 Purpose
-:  Given a data part `dp`, a quantity `q`, and, an Ion timestamp `timestamp` returns an updated timestamp by applying the value for `q` to the `dp`
-component of `timestamp`. Positive values for `q` add to the `timestamp`'s `dp`, negative values subtract. 
+:  Given a datetime part `dp`, a quantity `q`, and a datetime value `datetime`, returns an updated datetime value by applying the value for `q` to the `dp`
+component of `datetime`. Positive values for `q` add to the `datetime`'s `dp`, negative values subtract. 
 
-The value for `timestamp` as well as the return value from `DATE_ADD` must be a valid [Ion Timestamp](https://amzn.github.io/ion-docs/spec.html#timestamp)
+The result has the same type as `datetime`, with the same precision and, for `WITH TIME ZONE` types, the same time zone offset.
 
 Examples
 : 

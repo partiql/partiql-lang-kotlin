@@ -28,6 +28,9 @@ import org.partiql.spi.value.Datum
  * matching `<datetime> + <interval>` (SQL:2023 Subclause 6.42). Arguments of the WITH TIME ZONE counterpart are
  * accepted too; the [base] function computes the result on the local value, and the argument's time zone offset and
  * precision are put back on the result.
+ *
+ * WITH TIME ZONE datums are passed to the [base] instance as they are; it reads only their local time or local
+ * date-time, so the offset does not affect the computed value.
  */
 internal class FnOverloadDateAdd(private val base: FnOverload) : FnOverload() {
 
@@ -42,6 +45,9 @@ internal class FnOverloadDateAdd(private val base: FnOverload) : FnOverload() {
     override fun getSignature(): RoutineOverloadSignature = base.signature
 
     override fun getInstance(args: Array<PType>): Fn? {
+        // Keep the base behavior for anything the wrapper does not handle: a wrong arity is rejected by the base, and
+        // other argument types (e.g. DYNAMIC, or types coercible to the base parameter) resolve to the base instance
+        // with its declared result type, exactly as before.
         if (args.size != 2) return base.getInstance(args)
         val type = args[1]
         if (type.code() !in codes) return base.getInstance(args)

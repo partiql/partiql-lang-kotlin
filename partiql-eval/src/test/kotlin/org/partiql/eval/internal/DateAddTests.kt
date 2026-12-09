@@ -130,6 +130,12 @@ class DateAddTests {
                 input = "DATE_ADD(DAY, 1, CAST(MISSING AS TIMESTAMP(3) WITH TIME ZONE))",
                 expected = Datum.missing(),
             ),
+            // MISSING also propagates in STRICT mode, as it does without the DATE_ADD wrapper.
+            SuccessTestCase(
+                input = "DATE_ADD(DAY, 1, CAST(MISSING AS TIMESTAMP(3) WITH TIME ZONE))",
+                expected = Datum.missing(),
+                mode = Mode.STRICT(),
+            ),
         )
     }
 }
