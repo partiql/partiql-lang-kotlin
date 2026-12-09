@@ -3329,6 +3329,42 @@ internal class PlanTyperTestsPorted {
                     )
                 )
             ),
+            // DATE_ADD returns the type of its datetime argument, like `<datetime> + <interval>`.
+            SuccessTestCase(
+                name = "DATE_ADD DAY over TIMESTAMP(3) WITH TIME ZONE",
+                query = "SELECT VALUE DATE_ADD(DAY, 1, x) FROM << CAST(TIMESTAMP '2020-01-01 01:02:03+00:00' AS TIMESTAMP(3) WITH TIME ZONE) >> AS x",
+                expected = PType.bag(PType.timestampz(3)),
+            ),
+            SuccessTestCase(
+                name = "DATE_ADD HOUR over TIMESTAMP(3)",
+                query = "SELECT VALUE DATE_ADD(HOUR, 1, x) FROM << CAST(TIMESTAMP '2020-01-01 01:02:03' AS TIMESTAMP(3)) >> AS x",
+                expected = PType.bag(PType.timestamp(3)),
+            ),
+            SuccessTestCase(
+                name = "DATE_ADD SECOND over TIMESTAMP(3) with BIGINT interval",
+                query = "SELECT VALUE DATE_ADD(SECOND, CAST(1 AS BIGINT), x) FROM << CAST(TIMESTAMP '2020-01-01 01:02:03' AS TIMESTAMP(3)) >> AS x",
+                expected = PType.bag(PType.timestamp(3)),
+            ),
+            SuccessTestCase(
+                name = "DATE_ADD MONTH over TIMESTAMP(0) WITH TIME ZONE",
+                query = "SELECT VALUE DATE_ADD(MONTH, 1, x) FROM << CAST(TIMESTAMP '2020-01-01 01:02:03+01:00' AS TIMESTAMP(0) WITH TIME ZONE) >> AS x",
+                expected = PType.bag(PType.timestampz(0)),
+            ),
+            SuccessTestCase(
+                name = "DATE_ADD HOUR over TIME(2)",
+                query = "SELECT VALUE DATE_ADD(HOUR, 1, x) FROM << CAST(TIME '01:02:03' AS TIME(2)) >> AS x",
+                expected = PType.bag(PType.time(2)),
+            ),
+            SuccessTestCase(
+                name = "DATE_ADD MINUTE over TIME(2) WITH TIME ZONE",
+                query = "SELECT VALUE DATE_ADD(MINUTE, 1, x) FROM << CAST(TIME '01:02:03+01:00' AS TIME(2) WITH TIME ZONE) >> AS x",
+                expected = PType.bag(PType.timez(2)),
+            ),
+            SuccessTestCase(
+                name = "DATE_ADD DAY over DATE",
+                query = "SELECT VALUE DATE_ADD(DAY, 1, x) FROM << DATE '2020-01-01' >> AS x",
+                expected = PType.bag(PType.date()),
+            ),
         )
 
         @JvmStatic

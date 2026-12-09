@@ -324,10 +324,13 @@ COALESCE(missing, 1)       -- 1
 
 ### DATE_ADD -- since v0.1.0
 
-Given a data part, a quantity and a timestamp, returns an updated timestamp by altering datetime part by quantity
+Given a datetime part, a quantity and a datetime value, returns an updated datetime value by altering the datetime part by quantity
 
 Signature 
-: `DATE_ADD: DateTimePart Integer Timestamp -> Timestamp`
+: `DATE_ADD: DateTimePart Integer Datetime -> Datetime`
+
+Where `Datetime` is a `DATE`, `TIME [WITH TIME ZONE]`, or `TIMESTAMP [WITH TIME ZONE]` value. The result has the type of the
+datetime argument, including its precision and time zone.
 
 Where `DateTimePart` is one of 
 
@@ -338,14 +341,20 @@ Where `DateTimePart` is one of
 * `minute`
 * `second`
 
+The accepted `DateTimePart` values depend on the type of the datetime argument:
+
+* `DATE`: `year`, `month`, `day`
+* `TIME` and `TIME WITH TIME ZONE`: `hour`, `minute`, `second`
+* `TIMESTAMP` and `TIMESTAMP WITH TIME ZONE`: all of the above
+
 Header
-: `DATE_ADD(dp, q, timestamp)`
+: `DATE_ADD(dp, q, datetime)`
 
 Purpose
-:  Given a data part `dp`, a quantity `q`, and, an Ion timestamp `timestamp` returns an updated timestamp by applying the value for `q` to the `dp`
-component of `timestamp`. Positive values for `q` add to the `timestamp`'s `dp`, negative values subtract. 
+:  Given a datetime part `dp`, a quantity `q`, and a datetime value `datetime`, returns an updated datetime value by applying the value for `q` to the `dp`
+component of `datetime`. Positive values for `q` add to the `datetime`'s `dp`, negative values subtract. 
 
-The value for `timestamp` as well as the return value from `DATE_ADD` must be a valid [Ion Timestamp](https://amzn.github.io/ion-docs/spec.html#timestamp)
+The result has the same type as `datetime`, with the same precision and, for `WITH TIME ZONE` types, the same time zone offset.
 
 Examples
 : 
@@ -359,6 +368,7 @@ DATE_ADD(hour, 1, `2017T`)                      -- 2017-01-01T01:00-00:00
 DATE_ADD(hour, 1, `2017-01-02T03:04Z`)          -- 2017-01-02T04:04Z
 DATE_ADD(minute, 1, `2017-01-02T03:04:05.006Z`) -- 2017-01-02T03:05:05.006Z
 DATE_ADD(second, 1, `2017-01-02T03:04:05.006Z`) -- 2017-01-02T03:04:06.006Z
+DATE_ADD(hour, 1, TIMESTAMP WITH TIME ZONE '2017-01-02 03:04:05+01:30') -- TIMESTAMP WITH TIME ZONE '2017-01-02 04:04:05+01:30'
 ```
 
 ### DATE_DIFF -- since v0.1.0
