@@ -47,6 +47,13 @@ internal class FnOverloadDateAdd(private val base: FnOverload) : FnOverload() {
         if (type.code() !in codes) return base.getInstance(args)
         val fn = base.getInstance(base.signature.parameterTypes.toTypedArray()) ?: return null
         val precision = type.precision
+        val convert: (Datum, Datum) -> Datum = when (type.code()) {
+            PType.TIME -> { _, result -> Datum.time(result.localTime, precision) }
+            PType.TIMEZ -> { datetime, result -> Datum.timez(result.localTime.atOffset(datetime.offsetTime.offset), precision) }
+            PType.TIMESTAMP -> { _, result -> Datum.timestamp(result.localDateTime, precision) }
+            PType.TIMESTAMPZ -> { datetime, result -> Datum.timestampz(result.localDateTime.atOffset(datetime.offsetDateTime.offset), precision) }
+            else -> error("Unsupported DATE_ADD datetime argument type: $type")
+        }
         return Function.instance(
             name = base.signature.name,
             returns = type,
@@ -54,15 +61,8 @@ internal class FnOverloadDateAdd(private val base: FnOverload) : FnOverload() {
                 Parameter("interval", interval),
                 Parameter("datetime", type),
             ),
-        ) { values ->
-            val datetime = values[1]
-            val result = fn.invoke(values)
-            when (type.code()) {
-                PType.TIME -> Datum.time(result.localTime, precision)
-                PType.TIMEZ -> Datum.timez(result.localTime.atOffset(datetime.offsetTime.offset), precision)
-                PType.TIMESTAMP -> Datum.timestamp(result.localDateTime, precision)
-                else -> Datum.timestampz(result.localDateTime.atOffset(datetime.offsetDateTime.offset), precision)
-            }
-        }
+            isNullCall = fn.signature.isNullCall,
+            isMissingCall = fn.signature.isMissingCall,
+        ) { values -> convert(values[1], fn.invoke(values)) }
     }
 }

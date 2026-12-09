@@ -327,7 +327,10 @@ COALESCE(missing, 1)       -- 1
 Given a data part, a quantity and a timestamp, returns an updated timestamp by altering datetime part by quantity
 
 Signature 
-: `DATE_ADD: DateTimePart Integer Timestamp -> Timestamp`
+: `DATE_ADD: DateTimePart Integer Datetime -> Datetime`
+
+Where `Datetime` is a `DATE`, `TIME [WITH TIME ZONE]`, or `TIMESTAMP [WITH TIME ZONE]` value. The result has the type of the
+datetime argument, including its precision and time zone.
 
 Where `DateTimePart` is one of 
 
@@ -359,6 +362,7 @@ DATE_ADD(hour, 1, `2017T`)                      -- 2017-01-01T01:00-00:00
 DATE_ADD(hour, 1, `2017-01-02T03:04Z`)          -- 2017-01-02T04:04Z
 DATE_ADD(minute, 1, `2017-01-02T03:04:05.006Z`) -- 2017-01-02T03:05:05.006Z
 DATE_ADD(second, 1, `2017-01-02T03:04:05.006Z`) -- 2017-01-02T03:04:06.006Z
+DATE_ADD(hour, 1, TIMESTAMP WITH TIME ZONE '2017-01-02 03:04:05+01:30') -- TIMESTAMP WITH TIME ZONE '2017-01-02 04:04:05+01:30'
 ```
 
 ### DATE_DIFF -- since v0.1.0

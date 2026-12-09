@@ -1,5 +1,5 @@
 kind: Fixed
-body: Fixed `DATE_ADD` over a `TIME` or `TIMESTAMP` argument to return the argument's type, keeping its precision and time zone ([#2037](https://github.com/partiql/partiql-lang-kotlin/issues/2037)). `DATE_ADD` over a `TIME WITH TIME ZONE` or `TIMESTAMP WITH TIME ZONE` argument now returns `TIME WITH TIME ZONE` or `TIMESTAMP WITH TIME ZONE` (previously the time zone was dropped and `TIME(6)` or `TIMESTAMP(6)` was returned).
+body: '**BREAKING**: `DATE_ADD` over a `TIME`/`TIMESTAMP` argument now returns the argument''s type, keeping its precision and time zone (previously `TIME(6)`/`TIMESTAMP(6)`) ([#2037](https://github.com/partiql/partiql-lang-kotlin/issues/2037)).'
 time: 2026-12-08T00:00:00Z
 custom:
   Author: ansonlam23
