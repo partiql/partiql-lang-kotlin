@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For release notes for `0.x`, see [archive/CHANGELOG-0.x.md](./archive/CHANGELOG-0.x.md).
 
+## [1.10.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.10.0) - 2026-12-09
+
+### Added
+
+- **EXPERIMENTAL**: Added support for recursive common table expressions (`WITH RECURSIVE`) of the form `<non-recursive query> UNION [ALL] <recursive query>`, and the `PError.INVALID_RECURSIVE_QUERY` error code.
+- **EXPERIMENTAL**: Added the `RelRecursiveUnion` and `RexWorkingTable` plan operators, and `WithListElement.getColumns()`.
+
+### Contributors
+
+- Thank you to all who have contributed!
+- @xd1313113
+
 ## [1.9.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.9.0) - 2026-12-03
 
 ### Added
