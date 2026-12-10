@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'Fixed `SqlDialect` printing a unary minus in front of a negative literal as `--`, which SQL engines read as a comment ([#2021](https://github.com/partiql/partiql-lang-kotlin/issues/2021)).'
+time: 2026-12-01T15:22:00.000000+00:00
+custom:
+    Author: Cestercian
