@@ -385,7 +385,9 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     override fun visitExprOperator(node: ExprOperator, ctx: Unit): Doc {
         val lhs = node.lhs
         if (lhs == null) {
-            val rhsDoc = if (unaryRhsNeedsParens(node.symbol, node.rhs)) {
+            // Match SqlDialect: wrap nested operators (visitExprWrapped(operator=true)) and
+            // negative numeric literals / paths that would otherwise print as `--…`.
+            val rhsDoc = if (node.rhs is ExprOperator || unaryRhsNeedsParens(node.symbol, node.rhs)) {
                 bracket("(", visit(node.rhs, ctx), ")")
             } else {
                 visit(node.rhs, ctx)
@@ -574,6 +576,11 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
         return commaSeparated("WINDOW", defs)
     }
 
+    /**
+     * Unary `-` glued to a negative numeric token prints as `--…`, which SQL reads as a line comment.
+     * Parenthesize those operands (`- -1` → `-(-1)`). Paths rooted at a negative literal are handled
+     * by [SqlDialect.visitExprPath] via [defaultReturn], yielding `-(-1)[0]`.
+     */
     private fun unaryRhsNeedsParens(symbol: String, rhs: Expr): Boolean {
         if (!symbol.endsWith("-")) {
             return false

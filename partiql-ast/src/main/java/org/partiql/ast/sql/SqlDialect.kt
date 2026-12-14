@@ -473,14 +473,23 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         }
     }
 
+    /**
+     * Unary `-` glued to a negative numeric token prints as `--…`, which SQL reads as a line comment.
+     * Parenthesize those operands (`- -1` → `-(-1)`). Paths rooted at a negative literal are handled
+     * in [visitExprPath] so the root itself is parenthesized (`- (-1)[0]` → `-(-1)[0]`).
+     */
     private fun unaryRhsNeedsParens(symbol: String, rhs: Expr): Boolean {
         if (!symbol.endsWith("-")) {
             return false
         }
-        if (rhs !is ExprLit) {
+        return isNegativeNumericLiteral(rhs)
+    }
+
+    private fun isNegativeNumericLiteral(expr: Expr): Boolean {
+        if (expr !is ExprLit) {
             return false
         }
-        val lit = rhs.lit
+        val lit = expr.lit
         return when (lit.code()) {
             Literal.INT_NUM, Literal.EXACT_NUM, Literal.APPROX_NUM -> lit.numberValue().startsWith('-')
             else -> false
@@ -525,7 +534,16 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         tail concat node.sessionAttribute.name()
 
     override fun visitExprPath(node: ExprPath, tail: SqlBlock): SqlBlock {
-        var t = visitExprWrapped(node.root, tail)
+        // A negative numeric path root must be parenthesized: `-1.a` is not a valid path
+        // (looks like a decimal), and `-1[0]` under unary minus becomes `-(-1[0])` which
+        // parses as `-(-(1[0]))` rather than a path rooted at `-1`.
+        var t = if (isNegativeNumericLiteral(node.root)) {
+            var inner = tail concat "("
+            inner = visitExpr(node.root, inner)
+            inner concat ")"
+        } else {
+            visitExprWrapped(node.root, tail)
+        }
         t = t concat list(delimiter = null, start = null, end = null) { node.steps }
         return t
     }
