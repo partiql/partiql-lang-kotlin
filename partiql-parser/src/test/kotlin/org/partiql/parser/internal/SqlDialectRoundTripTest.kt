@@ -1,0 +1,172 @@
+package org.partiql.parser.internal
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import org.partiql.ast.sql.sql
+import org.partiql.parser.PartiQLParser
+
+/**
+ * Checks that [sql] prints text that parses back to the same AST: parse, print, parse again, and compare.
+ *
+ * The printer writes COUNT(*) and the window aggregates in upper case, which changes the text of a regular identifier
+ * but not its meaning, so those inputs are written in upper case here.
+ */
+class SqlDialectRoundTripTest {
+
+    private val parser = PartiQLParser.standard()
+
+    @ParameterizedTest
+    @MethodSource("queries")
+    fun roundTrip(input: String) {
+        val ast = parser.parse(input).statements.single()
+        val printed = ast.sql()
+        val reparsed = parser.parse(printed).statements.single()
+        assertEquals(ast, reparsed, "`$input` printed as `$printed`, which parses to a different AST")
+    }
+
+    companion object {
+
+        private const val Q = "(SELECT a FROM T)"
+
+        /**
+         * A query expression in every position that takes an expression.
+         */
+        private val subqueries = listOf(
+            "SELECT abs($Q) FROM T",
+            "SELECT f($Q, $Q) FROM T",
+            "SELECT COALESCE($Q, 0) FROM T",
+            "SELECT NULLIF($Q, 0) FROM T",
+            "SELECT max($Q) FROM T",
+            "SELECT count(DISTINCT $Q) FROM T",
+            "SELECT DATE_ADD(DAY, $Q, d) FROM T",
+            "SELECT DATE_DIFF(DAY, $Q, d) FROM T",
+            "SELECT [$Q, 1] FROM T",
+            "SELECT <<$Q>> FROM T",
+            "SELECT ($Q, 1) FROM T",
+            "SELECT ROW($Q) FROM T",
+            "SELECT {'k': $Q} FROM T",
+            "SELECT 1 + $Q FROM T",
+            "SELECT -$Q FROM T",
+            "SELECT NOT $Q FROM T",
+            "SELECT $Q AND b FROM T",
+            "SELECT a IN $Q FROM T",
+            "SELECT a LIKE $Q FROM T",
+            "SELECT a BETWEEN $Q AND $Q FROM T",
+            "SELECT $Q IS NULL FROM T",
+            "SELECT $Q IS TRUE FROM T",
+            "SELECT $Q.b FROM T",
+            "SELECT $Q[0] FROM T",
+            "SELECT x[$Q] FROM T",
+            "SELECT CASE $Q WHEN $Q THEN $Q ELSE $Q END FROM T",
+            "SELECT CAST($Q AS INT) FROM T",
+            "SELECT SUBSTRING($Q FROM $Q FOR $Q) FROM T",
+            "SELECT TRIM(BOTH $Q FROM $Q) FROM T",
+            "SELECT EXTRACT(YEAR FROM $Q) FROM T",
+            "SELECT POSITION($Q IN $Q) FROM T",
+            "SELECT OVERLAY($Q PLACING $Q FROM 1) FROM T",
+            "SELECT LAG($Q) OVER (ORDER BY a) FROM T",
+            "SELECT LAG(x, 1, $Q) OVER (ORDER BY a) FROM T",
+            "SELECT LEAD($Q, 1, $Q) OVER (ORDER BY a) FROM T",
+            "SELECT SUM($Q) OVER (PARTITION BY b ORDER BY $Q) FROM T",
+            "SELECT * FROM T WHERE $Q",
+            "SELECT * FROM T JOIN U ON $Q",
+            "SELECT * FROM T LEFT JOIN U ON a = $Q",
+            "SELECT * FROM $Q AS t",
+            "SELECT * FROM T GROUP BY $Q",
+            "SELECT COUNT(*) FROM T GROUP BY a HAVING $Q",
+            "SELECT * FROM T ORDER BY $Q",
+            "SELECT * FROM T LIMIT $Q OFFSET $Q",
+            "SELECT VALUE $Q FROM T",
+            "PIVOT $Q AT $Q FROM T",
+            "SELECT * FROM T LET $Q AS x",
+            "SELECT a FROM T UNION SELECT a FROM U",
+            "WITH w AS (SELECT a FROM T) SELECT * FROM w",
+        )
+
+        /**
+         * An expression of each precedence level as the operand of each operator, and as the root of a path.
+         */
+        private val precedence = listOf(
+            "SELECT (a + b).c FROM T",
+            "SELECT (a + b)[0] FROM T",
+            "SELECT (-a).c FROM T",
+            "SELECT (a || b).c FROM T",
+            "SELECT (NOT a).c FROM T",
+            "SELECT (a AND b).c FROM T",
+            "SELECT (a OR b).c FROM T",
+            "SELECT (a = b).c FROM T",
+            "SELECT (a LIKE b).c FROM T",
+            "SELECT (a BETWEEN b AND c).d FROM T",
+            "SELECT (a IN b).c FROM T",
+            "SELECT (a IS NULL).c FROM T",
+            "SELECT (a IS MISSING).c FROM T",
+            "SELECT (a IS INT).c FROM T",
+            "SELECT (a IS TRUE).c FROM T",
+            "SELECT (-1).c FROM T",
+            "SELECT (CASE WHEN a THEN b END).c FROM T",
+            "SELECT (CAST(a AS INT)).c FROM T",
+            "SELECT (abs(a)).c FROM T",
+            "SELECT ({'k': 1}).k FROM T",
+            "SELECT ([1, 2])[0] FROM T",
+            "SELECT (a OR b) AND c FROM T",
+            "SELECT a AND (b OR c) FROM T",
+            "SELECT (a AND b) AND c FROM T",
+            "SELECT a AND (b AND c) FROM T",
+            "SELECT a OR (b OR c) FROM T",
+            "SELECT (NOT a) AND b FROM T",
+            "SELECT NOT (a OR b) FROM T",
+            "SELECT (NOT a) = b FROM T",
+            "SELECT (NOT a) IS TRUE FROM T",
+            "SELECT (a IS TRUE) IS FALSE FROM T",
+            "SELECT (a IS TRUE) IS NULL FROM T",
+            "SELECT (a IS NULL) = b FROM T",
+            "SELECT (a = b) = c FROM T",
+            "SELECT a = (b = c) FROM T",
+            "SELECT (a < b) IN c FROM T",
+            "SELECT a IN (b = c) FROM T",
+            "SELECT a LIKE (b = c) FROM T",
+            "SELECT (a LIKE b ESCAPE c) OR d FROM T",
+            "SELECT (a LIKE b ESCAPE c) = d FROM T",
+            "SELECT d AND (a LIKE b ESCAPE c) OR e FROM T",
+            "SELECT a BETWEEN (b = c) AND d FROM T",
+            "SELECT a BETWEEN b AND (c AND d) FROM T",
+            "SELECT (a BETWEEN b AND c) = d FROM T",
+            "SELECT (a + b) * c FROM T",
+            "SELECT a - (b - c) FROM T",
+            "SELECT a / (b * c) FROM T",
+            "SELECT (a || b) + c FROM T",
+            "SELECT a || (b || c) FROM T",
+            "SELECT -(a + b) FROM T",
+            "SELECT -(-a) FROM T",
+            "SELECT -(-1) FROM T",
+            "SELECT 2 * -1 FROM T",
+            "SELECT a - -1 FROM T",
+            "SELECT (a = b) || c FROM T",
+            "SELECT NOT (a = b) FROM T",
+            "SELECT (a LIKE b) = c FROM T",
+        )
+
+        /**
+         * Constructors and functions with a source form of their own.
+         */
+        private val forms = listOf(
+            "SELECT ROW(1, 2) FROM T",
+            "SELECT ROW(1) FROM T",
+            "SELECT (1, 2) FROM T",
+            "VALUES ROW(1, 2)",
+            "VALUES (1, 2), (3, 4)",
+            "SELECT * FROM T WHERE (a, b) IN ((1, 2))",
+            "SELECT * FROM (VALUES (1, 2), (3, 4)) AS t",
+            "SELECT f((VALUES (1), (2)), 3) FROM T",
+            "SELECT DATE_ADD(DAY, 1, d) FROM T",
+            "SELECT DATE_ADD(MONTH, -1, d) FROM T",
+            "SELECT DATE_DIFF(YEAR, a, b) FROM T",
+            "SELECT DATE_ADD(DAY, 1, d).x FROM T",
+            "SELECT COUNT(*) FROM T",
+        )
+
+        @JvmStatic
+        fun queries(): List<String> = subqueries + precedence + forms
+    }
+}

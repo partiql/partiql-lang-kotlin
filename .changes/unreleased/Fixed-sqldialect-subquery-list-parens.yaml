@@ -1,5 +1,0 @@
-kind: Fixed
-body: Fixed `SqlDialect` printing a subquery that is a function argument or a collection or row constructor element without its parentheses ([#2066](https://github.com/partiql/partiql-lang-kotlin/issues/2066)).
-time: 2026-12-15T23:18:17Z
-custom:
-  Author: XuechunHHH
