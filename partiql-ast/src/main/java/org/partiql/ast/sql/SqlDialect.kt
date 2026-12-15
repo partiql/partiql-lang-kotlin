@@ -1254,7 +1254,9 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         val h = SqlBlock.none()
         var t = h
         kids.forEachIndexed { i, child ->
-            t = child.accept(this, t)
+            // An expression element goes through visitExprWrapped, so a query expression keeps its parentheses as a
+            // function argument or a constructor element, as it does as an operator operand.
+            t = if (child is Expr) visitExprWrapped(child, t) else child.accept(this, t)
             t = if (delimiter != null && (i + 1) < kids.size) t concat delimiter else t
         }
         return SqlBlock.Nest(

@@ -204,6 +204,11 @@ class SqlDialectTest {
     @Execution(ExecutionMode.CONCURRENT)
     fun testExprCase(case: Case) = case.assert()
 
+    @ParameterizedTest(name = "expr.subquery in a list #{index}")
+    @MethodSource("subqueryInListCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun testSubqueryInList(case: Case) = case.assert()
+
     // SELECT-FROM-WHERE
 
     @ParameterizedTest(name = "SELECT Clause #{index}")
@@ -4949,6 +4954,46 @@ class SqlDialectTest {
         ): Case {
             return Case.Success(node, expected)
         }
+
+        // A query expression keeps its parentheses as an element of a list (#2066).
+        @JvmStatic
+        fun subqueryInListCases() = listOf(
+            expect(
+                "abs((SELECT a FROM T))",
+                exprCall(function = Identifier.of(regular("abs")), args = listOf(subquery()), setq = null)
+            ),
+            expect(
+                "power((SELECT a FROM T), (SELECT a FROM T))",
+                exprCall(function = Identifier.of(regular("power")), args = listOf(subquery(), subquery()), setq = null)
+            ),
+            expect(
+                "SUM(DISTINCT (SELECT a FROM T))",
+                exprCall(function = Identifier.of(regular("SUM")), args = listOf(subquery()), setq = SetQuantifier.DISTINCT())
+            ),
+            expect(
+                "abs(abs((SELECT a FROM T)))",
+                exprCall(
+                    function = Identifier.of(regular("abs")),
+                    args = listOf(exprCall(function = Identifier.of(regular("abs")), args = listOf(subquery()), setq = null)),
+                    setq = null
+                )
+            ),
+            expect("COALESCE((SELECT a FROM T), 0)", exprCoalesce(listOf(subquery(), exprLit(intNum(0))))),
+            expect("NULLIF(x, (SELECT a FROM T))", exprNullIf(v("x"), subquery())),
+            expect("[(SELECT a FROM T), 1]", exprArray(listOf(subquery(), exprLit(intNum(1))))),
+            expect("<<(SELECT a FROM T)>>", exprBag(listOf(subquery()))),
+            expect("((SELECT a FROM T), 1)", exprRowValue(listOf(subquery(), exprLit(intNum(1))))),
+            expect(
+                "x IN ((SELECT a FROM T), 1)",
+                exprInCollection(lhs = v("x"), rhs = exprRowValue(listOf(subquery(), exprLit(intNum(1)))), not = false)
+            ),
+            // Unchanged: an operator operand and the right side of IN were already wrapped, a top-level query isn't.
+            expect("x + (SELECT a FROM T)", exprOperator(symbol = "+", lhs = v("x"), rhs = subquery())),
+            expect("x IN (SELECT a FROM T)", exprInCollection(lhs = v("x"), rhs = subquery(), not = false)),
+            expect("SELECT a FROM T", subquery()),
+        )
+
+        private fun subquery() = qSet(sfw(select("a"), table("T")))
 
         // DSL shorthand
 
