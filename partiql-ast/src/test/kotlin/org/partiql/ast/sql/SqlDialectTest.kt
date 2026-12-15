@@ -21,6 +21,7 @@ import org.partiql.ast.Ast.excludeStepCollIndex
 import org.partiql.ast.Ast.excludeStepCollWildcard
 import org.partiql.ast.Ast.excludeStepStructField
 import org.partiql.ast.Ast.excludeStepStructWildcard
+import org.partiql.ast.Ast.exprAnd
 import org.partiql.ast.Ast.exprArray
 import org.partiql.ast.Ast.exprBag
 import org.partiql.ast.Ast.exprBetween
@@ -43,6 +44,7 @@ import org.partiql.ast.Ast.exprNot
 import org.partiql.ast.Ast.exprNullIf
 import org.partiql.ast.Ast.exprNullPredicate
 import org.partiql.ast.Ast.exprOperator
+import org.partiql.ast.Ast.exprOr
 import org.partiql.ast.Ast.exprOverlaps
 import org.partiql.ast.Ast.exprOverlay
 import org.partiql.ast.Ast.exprPath
@@ -208,6 +210,11 @@ class SqlDialectTest {
     @MethodSource("subqueryInListCases")
     @Execution(ExecutionMode.CONCURRENT)
     fun testSubqueryInList(case: Case) = case.assert()
+
+    @ParameterizedTest(name = "expr.precedence #{index}")
+    @MethodSource("precedenceCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun testPrecedence(case: Case) = case.assert()
 
     // SELECT-FROM-WHERE
 
@@ -4991,6 +4998,32 @@ class SqlDialectTest {
             expect("x + (SELECT a FROM T)", exprOperator(symbol = "+", lhs = v("x"), rhs = subquery())),
             expect("x IN (SELECT a FROM T)", exprInCollection(lhs = v("x"), rhs = subquery(), not = false)),
             expect("SELECT a FROM T", subquery()),
+        )
+
+        // An operand that binds less tightly than its position needs keeps its parentheses (#2066).
+        @JvmStatic
+        fun precedenceCases() = listOf(
+            expect("(a + b).c", exprPath(exprOperator("+", v("a"), v("b")), listOf(exprPathStepField(regular("c"))))),
+            expect("(a OR b).c", exprPath(exprOr(v("a"), v("b")), listOf(exprPathStepField(regular("c"))))),
+            expect("(NOT (a)).c", exprPath(exprNot(v("a")), listOf(exprPathStepField(regular("c"))))),
+            expect("(a IS NULL).c", exprPath(exprNullPredicate(v("a"), false), listOf(exprPathStepField(regular("c"))))),
+            expect("(-1).c", exprPath(exprLit(intNum(-1)), listOf(exprPathStepField(regular("c"))))),
+            expect("(a OR b) AND c", exprAnd(exprOr(v("a"), v("b")), v("c"))),
+            expect("a AND (b AND c)", exprAnd(v("a"), exprAnd(v("b"), v("c")))),
+            expect("a OR b AND c", exprOr(v("a"), exprAnd(v("b"), v("c")))),
+            expect("(NOT (a)) = b", exprOperator("=", exprNot(v("a")), v("b"))),
+            expect("(a IS TRUE) IS NULL", exprNullPredicate(exprBoolTest(v("a"), false, TruthValue.TRUE()), false)),
+            expect("(a LIKE b ESCAPE c) OR d", exprOr(exprLike(v("a"), v("b"), v("c"), false), v("d"))),
+            expect("a BETWEEN b AND (c AND d)", exprBetween(v("a"), v("b"), exprAnd(v("c"), v("d")), false)),
+            expect("-(-1)", exprOperator("-", null, exprLit(intNum(-1)))),
+            expect("ROW(1, 2)", exprRowValue(listOf(exprLit(intNum(1)), exprLit(intNum(2))), true)),
+            expect("f((VALUES (1)), 2)", exprCall(Identifier.of(regular("f")), listOf(exprValues(listOf(exprRowValue(listOf(exprLit(intNum(1)))))), exprLit(intNum(2))), null)),
+            expect("DATE_ADD(DAY, 1, d)", exprCall(Identifier.of(regular("\uFDEFdate_add_day")), listOf(exprLit(intNum(1)), v("d")), null)),
+            expect("DATE_DIFF(YEAR, a, b)", exprCall(Identifier.of(regular("\uFDEFdate_diff_year")), listOf(v("a"), v("b")), null)),
+            // Unchanged: these already bind tightly enough.
+            expect("a AND b AND c", exprAnd(exprAnd(v("a"), v("b")), v("c"))),
+            expect("a LIKE b = c", exprOperator("=", exprLike(v("a"), v("b"), null, false), v("c"))),
+            expect("abs(a).c", exprPath(exprCall(Identifier.of(regular("abs")), listOf(v("a")), null), listOf(exprPathStepField(regular("c"))))),
         )
 
         private fun subquery() = qSet(sfw(select("a"), table("T")))
