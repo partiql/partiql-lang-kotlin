@@ -113,6 +113,7 @@ import org.partiql.ast.expr.TruthValue
 /**
  * SqlDialect represents the base behavior for transforming an [AstNode] tree into a [SqlBlock] tree.
  */
+@Suppress("DEPRECATION") // SqlPrecedence is experimental.
 public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     public companion object {
@@ -648,7 +649,7 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         var t = tail
         t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " NOT LIKE " else " LIKE "
-        t = visitOperand(node.pattern, t, SqlPrecedence.OTHER)
+        t = visitOperand(node.pattern, t, SqlPrecedence.OTHER_BINARY)
         val escape = node.escape
         if (escape != null) {
             t = t concat " ESCAPE "
@@ -661,9 +662,9 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         var t = tail
         t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " NOT BETWEEN " else " BETWEEN "
-        t = visitOperand(node.from, t, SqlPrecedence.OTHER)
+        t = visitOperand(node.from, t, SqlPrecedence.OTHER_BINARY)
         t = t concat " AND "
-        t = visitOperand(node.to, t, SqlPrecedence.OTHER)
+        t = visitOperand(node.to, t, SqlPrecedence.OTHER_BINARY)
         return t
     }
 
@@ -671,7 +672,7 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         var t = tail
         t = visitOperand(node.lhs, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " NOT IN " else " IN "
-        t = visitOperand(node.rhs, t, SqlPrecedence.OTHER)
+        t = visitOperand(node.rhs, t, SqlPrecedence.OTHER_BINARY)
         return t
     }
 
@@ -937,7 +938,7 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         var t = tail
         t = visitOperand(node.lhs, t, SqlPrecedence.PREDICATE)
         t = t concat " OVERLAPS "
-        t = visitOperand(node.rhs, t, SqlPrecedence.OTHER)
+        t = visitOperand(node.rhs, t, SqlPrecedence.OTHER_BINARY)
         return t
     }
 

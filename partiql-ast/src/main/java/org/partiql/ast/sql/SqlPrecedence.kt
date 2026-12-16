@@ -65,34 +65,40 @@ import org.partiql.ast.expr.ExprWindowFunction
  * The levels follow the nesting of the expression rules in PartiQLParser.g4, from loosest to tightest: `exprOr`,
  * `exprAnd`, `exprNot`, `exprBoolTest`, `exprPredicate`, `mathOp00` to `mathOp03`, `valueExpr` and `exprPrimary`.
  * A printer wraps an operand when [of] the operand is less than the level its position requires.
+ *
+ * Only the relative order of the levels is stable. Their values may change when a level is added, so compare them
+ * with each other and don't store them.
+ *
+ * @deprecated This feature is experimental and is subject to change.
  */
+@Deprecated("This feature is experimental and is subject to change.")
 public object SqlPrecedence {
 
     /** A position that takes any expression, such as a function argument. */
-    public const val ANY: Int = 0
-    public const val OR: Int = 1
-    public const val AND: Int = 2
-    public const val NOT: Int = 3
+    @JvmField public val ANY: Int = 0
+    @JvmField public val OR: Int = 1
+    @JvmField public val AND: Int = 2
+    @JvmField public val NOT: Int = 3
 
     /** `IS [NOT] TRUE`, `FALSE` or `UNKNOWN`. */
-    public const val BOOL_TEST: Int = 4
+    @JvmField public val BOOL_TEST: Int = 4
 
     /** Comparisons, `IN`, `LIKE`, `BETWEEN`, `OVERLAPS`, `IS [NOT] NULL`, `IS [NOT] MISSING` and `IS <type>`. */
-    public const val PREDICATE: Int = 5
+    @JvmField public val PREDICATE: Int = 5
 
-    /** Binary operators other than arithmetic, such as `||`. */
-    public const val OTHER: Int = 6
+    /** Infix operators other than arithmetic and comparison, such as `||`. */
+    @JvmField public val OTHER_BINARY: Int = 6
 
-    /** Unary operators other than a sign. */
-    public const val OTHER_UNARY: Int = 7
-    public const val ADDITIVE: Int = 8
-    public const val MULTIPLICATIVE: Int = 9
+    /** Prefix operators other than a sign. */
+    @JvmField public val OTHER_PREFIX: Int = 7
+    @JvmField public val ADDITIVE: Int = 8
+    @JvmField public val MULTIPLICATIVE: Int = 9
 
     /** Unary `+` and `-`, and negative number literals. */
-    public const val SIGN: Int = 10
+    @JvmField public val SIGN: Int = 10
 
     /** Literals, variables, paths, calls, constructors and other expressions with their own closing token. */
-    public const val PRIMARY: Int = 11
+    @JvmField public val PRIMARY: Int = 11
 
     /**
      * Returns the precedence level of [node].
@@ -144,7 +150,7 @@ public object SqlPrecedence {
         "=", "<>", "!=", "<", ">", "<=", ">=" -> PREDICATE
         "+", "-" -> if (unary) SIGN else ADDITIVE
         "*", "/", "%" -> MULTIPLICATIVE
-        else -> if (unary) OTHER_UNARY else OTHER
+        else -> if (unary) OTHER_PREFIX else OTHER_BINARY
     }
 
     private fun isNegativeNumber(lit: Literal): Boolean = when (lit.code()) {

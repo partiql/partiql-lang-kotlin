@@ -93,6 +93,13 @@ class RoundTripTest {
             "PIVOT $Q AT $Q FROM T",
             "SELECT * FROM T LET $Q AS x",
             "SELECT a FROM T UNION SELECT a FROM U",
+            "SELECT a FROM T UNION (SELECT a FROM U UNION SELECT a FROM V)",
+            "SELECT a FROM T UNION SELECT a FROM U UNION SELECT a FROM V",
+            "(SELECT a FROM T LIMIT 1) UNION SELECT a FROM U",
+            "SELECT a FROM T UNION (SELECT a FROM U ORDER BY a)",
+            "SELECT a FROM T UNION SELECT a FROM U INTERSECT SELECT a FROM V",
+            "(SELECT a FROM T UNION SELECT a FROM U) INTERSECT SELECT a FROM V",
+            "SELECT a FROM T EXCEPT (SELECT a FROM U EXCEPT SELECT a FROM V)",
             "WITH w AS (SELECT a FROM T) SELECT * FROM w",
         )
 
