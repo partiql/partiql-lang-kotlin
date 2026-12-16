@@ -46,6 +46,11 @@ class PErrorCodeTests {
             "MAP_DUPLICATE_KEY" to 27,
             "FUNCTION_AMBIGUOUS" to 28,
             "INVALID_WINDOW_FUNCTION" to 29,
+            "INVALID_JSON_TEXT" to 30,
+            "JSON_LIMIT_EXCEEDED" to 31,
+            "JSON_DUPLICATE_KEY" to 32,
+            "INVALID_JSON_PATH" to 33,
+            "INVALID_RECURSIVE_QUERY" to 34,
         )
 
         // Preparation

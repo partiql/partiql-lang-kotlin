@@ -129,6 +129,14 @@ class DatumJsonTest {
     }
 
     @Test
+    fun scalarRejectsInfinityAndNaN() {
+        for (d in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            assertThrows<IllegalArgumentException> { scalar(Datum.doublePrecision(d)) }
+        }
+        assertEquals(Double.MAX_VALUE, scalar(Datum.doublePrecision(Double.MAX_VALUE)).jsonScalar.double)
+    }
+
+    @Test
     fun objectKeepsOrderAndRepeatedKeys() {
         val o = obj("a" to scalar(Datum.integer(1)), "b" to Datum.jsonNull(), "a" to scalar(Datum.integer(2)))
         assertEquals(JsonKind.OBJECT, o.jsonKind)

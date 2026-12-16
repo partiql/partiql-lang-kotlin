@@ -135,6 +135,13 @@ internal object PErrors {
     }
 
     /**
+     * Returns a PRuntimeException with code: [PError.FEATURE_NOT_SUPPORTED], an error in both modes.
+     */
+    fun featureNotSupportedException(feature: String): PRuntimeException {
+        return PRuntimeException(PError(PError.FEATURE_NOT_SUPPORTED, Severity.ERROR(), PErrorKind.EXECUTION(), null, mapOf("FEATURE_NAME" to feature)))
+    }
+
+    /**
      * Returns a PRuntimeException with code: [PError.TYPE_UNEXPECTED].
      */
     fun arrayExpectedException(actual: PType): PRuntimeException {

@@ -11,6 +11,7 @@ import org.partiql.plan.Operators
 import org.partiql.plan.WindowFunctionNode
 import org.partiql.plan.rel.Rel
 import org.partiql.plan.rel.RelFilter
+import org.partiql.plan.rel.RelRecursiveUnion
 import org.partiql.plan.rel.RelSort
 import org.partiql.plan.rel.RelType
 import org.partiql.plan.rel.RelWindow
@@ -19,6 +20,7 @@ import org.partiql.plan.rex.RexLit
 import org.partiql.plan.rex.RexMap
 import org.partiql.plan.rex.RexMapDynamic
 import org.partiql.plan.rex.RexVar
+import org.partiql.plan.rex.RexWorkingTable
 import org.partiql.spi.catalog.Catalog
 import org.partiql.spi.catalog.Session
 import org.partiql.spi.types.PType
@@ -178,6 +180,32 @@ class OperatorRewriterChildrenTest {
         assertSame(map, Identity().visitRex(map, Unit))
         assertSame(dynamic, Identity().visitRex(dynamic, Unit))
     }
+
+    @Test
+    fun rewritesRecursiveUnionOperands() {
+        // A literal in the WHERE of the non-recursive (seed) and of the recursive operand.
+        val query = "WITH RECURSIVE cnt(n) AS (SELECT z AS n FROM << 0 >> AS z WHERE z = 0 " +
+            "UNION ALL SELECT c.n + 1 AS n FROM cnt AS c WHERE c.n < 5) SELECT VALUE c.n FROM cnt AS c"
+        val root = plan(query)
+        val original = recursiveUnions(root).first()
+        val union = recursiveUnions(IncrementIntegers().visitRex(root, Unit)).first()
+        assertEquals(listOf(1), filters(union.seed).flatMap { integers(it.predicate) })
+        assertEquals(listOf(6), filters(union.recursive).flatMap { integers(it.predicate) })
+        // The identity, name, set quantifier, and type of the union are kept, and its working table still refers to it.
+        assertEquals(original.id, union.id)
+        assertEquals(original.name, union.name)
+        assertEquals(original.isAll, union.isAll)
+        assertEquals(original.type, union.type)
+        assertEquals(union.id, workingTables(union.recursive).single().id)
+
+        assertSame(root, Identity().visitRex(root, Unit))
+    }
+
+    private fun recursiveUnions(op: Operator): List<RelRecursiveUnion> =
+        (if (op is RelRecursiveUnion) listOf(op) else emptyList()) + children(op).flatMap { recursiveUnions(it) }
+
+    private fun workingTables(op: Operator): List<RexWorkingTable> =
+        (if (op is RexWorkingTable) listOf(op) else emptyList()) + children(op).flatMap { workingTables(it) }
 
     private fun plan(query: String): Rex {
         val statement = PartiQLParser.standard().parse(query).statements.single()

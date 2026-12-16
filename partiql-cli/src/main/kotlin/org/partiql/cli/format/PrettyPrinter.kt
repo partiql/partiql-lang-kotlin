@@ -25,7 +25,6 @@ import org.partiql.ast.GroupBy
 import org.partiql.ast.GroupByStrategy
 import org.partiql.ast.JoinType
 import org.partiql.ast.Let
-import org.partiql.ast.Literal
 import org.partiql.ast.OrderBy
 import org.partiql.ast.Query
 import org.partiql.ast.QueryBody
@@ -50,15 +49,16 @@ import org.partiql.ast.expr.ExprCast
 import org.partiql.ast.expr.ExprCoalesce
 import org.partiql.ast.expr.ExprInCollection
 import org.partiql.ast.expr.ExprLike
-import org.partiql.ast.expr.ExprLit
 import org.partiql.ast.expr.ExprMatch
 import org.partiql.ast.expr.ExprNot
 import org.partiql.ast.expr.ExprOperator
 import org.partiql.ast.expr.ExprOr
 import org.partiql.ast.expr.ExprQuerySet
 import org.partiql.ast.expr.ExprStruct
+import org.partiql.ast.expr.ExprValues
 import org.partiql.ast.sql.SqlDialect
 import org.partiql.ast.sql.SqlLayout
+import org.partiql.ast.sql.SqlPrecedence
 import org.partiql.ast.sql.sql
 
 /**
@@ -80,6 +80,7 @@ internal fun AstNode.pretty(width: Int = 80): String {
 // AST-to-Doc Visitor
 // ============================================================================================
 
+@Suppress("DEPRECATION") // SqlPrecedence is experimental.
 private class DocVisitor : AstVisitor<Doc, Unit>() {
 
     // --- A. Defaults ---
@@ -120,11 +121,11 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
         }
         val lim = node.limit
         if (lim != null) {
-            clauses.add(clause("LIMIT", visit(lim, ctx)))
+            clauses.add(clause("LIMIT", operand(lim)))
         }
         val off = node.offset
         if (off != null) {
-            clauses.add(clause("OFFSET", visit(off, ctx)))
+            clauses.add(clause("OFFSET", operand(off)))
         }
 
         return if (clauses.size <= 1) {
@@ -174,10 +175,10 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
                     SetQuantifier.DISTINCT -> "SELECT DISTINCT VALUE"
                     else -> "SELECT VALUE"
                 }
-                clause(kw, visit(select.constructor, Unit))
+                clause(kw, operand(select.constructor))
             }
             is SelectPivot -> {
-                clause("PIVOT", visit(select.key, Unit) cat text(" AT ") cat visit(select.value, Unit))
+                clause("PIVOT", operand(select.key) cat text(" AT ") cat operand(select.value))
             }
             else -> defaultReturn(select, Unit)
         }
@@ -186,12 +187,12 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     private fun visitSelectItem(item: SelectItem): Doc {
         return when (item) {
             is SelectItem.Expr -> {
-                val base = visit(item.expr, Unit)
+                val base = operand(item.expr)
                 val alias = item.asAlias
                 if (alias != null) base cat text(" AS ${alias.sql()}") else base
             }
             is SelectItem.Star -> {
-                visit(item.expr, Unit) cat text(".*")
+                operand(item.expr, SqlPrecedence.PRIMARY) cat text(".*")
             }
             else -> defaultReturn(item, Unit)
         }
@@ -258,67 +259,76 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
 
     // --- G. Boolean Expressions (AND/OR/NOT) ---
 
-    private fun visitBooleanExpr(expr: Expr): Doc {
-        return when (expr) {
-            is ExprAnd -> {
-                val operands = flattenAnd(expr)
-                val docs = operands.map { visitBooleanExpr(it) }
-                group(
-                    docs.reduceIndexed { idx, acc, doc ->
-                        if (idx > 0) acc cat Doc.Line cat text("AND ") cat doc else doc
-                    }
-                )
-            }
-            is ExprOr -> {
-                val operands = flattenOr(expr)
-                val docs = operands.map { visitBooleanExpr(it) }
-                group(
-                    docs.reduceIndexed { idx, acc, doc ->
-                        if (idx > 0) acc cat Doc.Line cat text("OR ") cat doc else doc
-                    }
-                )
-            }
-            is ExprNot -> {
-                text("NOT ") cat bracket("(", visitBooleanExpr(expr.value), ")")
-            }
-            is ExprQuerySet -> {
-                bracket("(", visitExprQuerySet(expr, Unit), ")")
-            }
-            else -> visit(expr, Unit)
+    /**
+     * Prints a condition, breaking lines at each top-level AND and OR.
+     */
+    private fun visitBooleanExpr(expr: Expr): Doc = booleanOperand(expr, SqlPrecedence.ANY)
+
+    private fun booleanOperand(expr: Expr, min: Int): Doc {
+        val doc = when (expr) {
+            is ExprAnd -> booleanChain(flattenLeft(expr) { (it as? ExprAnd)?.let { e -> e.lhs to e.rhs } }, "AND ", SqlPrecedence.AND, SqlPrecedence.NOT)
+            is ExprOr -> booleanChain(flattenLeft(expr) { (it as? ExprOr)?.let { e -> e.lhs to e.rhs } }, "OR ", SqlPrecedence.OR, SqlPrecedence.AND)
+            is ExprNot -> text("NOT ") cat bracket("(", booleanOperand(expr.value, SqlPrecedence.ANY), ")")
+            else -> return operand(expr, min)
         }
+        return if (SqlPrecedence.of(expr) < min) bracket("(", doc, ")") else doc
     }
 
-    private fun flattenAnd(expr: ExprAnd): List<Expr> {
+    /**
+     * Joins the operands of a left-associative chain. The first operand may be another operator of the same
+     * level; each later operand must bind more tightly, so `a AND (b AND c)` keeps its parentheses.
+     */
+    private fun booleanChain(operands: List<Expr>, keyword: String, first: Int, rest: Int): Doc {
+        val docs = operands.mapIndexed { idx, e -> booleanOperand(e, if (idx == 0) first else rest) }
+        return group(
+            docs.reduceIndexed { idx, acc, doc ->
+                if (idx > 0) acc cat Doc.Line cat text(keyword) cat doc else doc
+            }
+        )
+    }
+
+    /**
+     * Returns the operands of a left-nested chain of one operator: `(a op b) op c` gives `[a, b, c]`. A right operand
+     * that is the same operator is kept whole, because it was grouped in the source.
+     */
+    private fun flattenLeft(expr: Expr, split: (Expr) -> Pair<Expr, Expr>?): List<Expr> {
         val result = mutableListOf<Expr>()
         fun collect(e: Expr) {
-            if (e is ExprAnd) { collect(e.lhs); collect(e.rhs) } else result.add(e)
+            val parts = split(e)
+            if (parts == null) {
+                result.add(e)
+            } else {
+                collect(parts.first)
+                result.add(parts.second)
+            }
         }
         collect(expr)
         return result
     }
 
-    private fun flattenOr(expr: ExprOr): List<Expr> {
-        val result = mutableListOf<Expr>()
-        fun collect(e: Expr) {
-            if (e is ExprOr) { collect(e.lhs); collect(e.rhs) } else result.add(e)
-        }
-        collect(expr)
-        return result
+    /**
+     * Prints [expr] where its position requires a precedence of at least [min], wrapping it in parentheses when it
+     * binds less tightly. A query expression and VALUES are always wrapped.
+     */
+    private fun operand(expr: Expr, min: Int = SqlPrecedence.ANY): Doc {
+        val doc = visit(expr, Unit)
+        return if (SqlPrecedence.of(expr) < min || expr is ExprQuerySet || expr is ExprValues) bracket("(", doc, ")") else doc
     }
 
     // --- H. Expressions with Internal Breakpoints ---
 
     override fun visitExprCall(node: ExprCall, ctx: Unit): Doc {
-        val funcName = node.function.sql(layout = SqlLayout.ONELINE, dialect = SqlDialect.STANDARD)
-        if (node.args.isEmpty()) {
-            return text("$funcName()")
+        // COUNT(*) and calls with a hidden name, such as DATE_ADD, have their own source form.
+        if (node.args.isEmpty() || node.function.identifier.text.startsWith(SYSTEM_PREFIX_INTERNAL)) {
+            return leafExpr(node)
         }
+        val funcName = node.function.sql(layout = SqlLayout.ONELINE, dialect = SqlDialect.STANDARD)
         val setq = when (node.setq?.code()) {
             SetQuantifier.ALL -> "ALL "
             SetQuantifier.DISTINCT -> "DISTINCT "
             else -> ""
         }
-        val args = node.args.map { visit(it, ctx) }
+        val args = node.args.map { operand(it) }
         val argsDoc = if (setq.isNotEmpty()) {
             text(setq) cat commaJoin(args)
         } else {
@@ -329,153 +339,100 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
 
     override fun visitExprCase(node: ExprCase, ctx: Unit): Doc {
         val parts = mutableListOf<Doc>()
-        val caseKw = if (node.expr != null) {
-            text("CASE ") cat visit(node.expr, ctx)
-        } else {
-            text("CASE")
-        }
+        val caseKw = node.expr?.let { text("CASE ") cat operand(it) } ?: text("CASE")
         parts.add(caseKw)
         for (branch in node.branches) {
             parts.add(
                 nest(
                     4,
-                    Doc.HardLine cat text("WHEN ") cat visit(branch.condition, ctx) cat
-                        text(" THEN ") cat visit(branch.expr, ctx)
+                    Doc.HardLine cat text("WHEN ") cat operand(branch.condition) cat
+                        text(" THEN ") cat operand(branch.expr)
                 )
             )
         }
-        if (node.defaultExpr != null) {
-            parts.add(nest(4, Doc.HardLine cat text("ELSE ") cat visit(node.defaultExpr, ctx)))
-        }
+        node.defaultExpr?.let { parts.add(nest(4, Doc.HardLine cat text("ELSE ") cat operand(it))) }
         parts.add(Doc.HardLine cat text("END"))
         return parts.reduce { acc, doc -> acc cat doc }
     }
 
     override fun visitExprCoalesce(node: ExprCoalesce, ctx: Unit): Doc {
-        val args = node.args.map { visit(it, ctx) }
+        val args = node.args.map { operand(it) }
         return text("COALESCE") cat bracket("(", commaJoin(args), ")")
     }
 
     override fun visitExprCast(node: ExprCast, ctx: Unit): Doc {
-        val valueDoc = visit(node.value, ctx)
+        val valueDoc = operand(node.value)
         val typeText = node.asType.sql(layout = SqlLayout.ONELINE, dialect = SqlDialect.STANDARD)
         return text("CAST") cat bracket("(", valueDoc cat text(" AS $typeText"), ")")
     }
 
     override fun visitExprBag(node: ExprBag, ctx: Unit): Doc {
         if (node.values.isEmpty()) return text("<<>>")
-        val items = node.values.map { visit(it, ctx) }
+        val items = node.values.map { operand(it) }
         return bracket("<<", commaJoin(items), ">>")
     }
 
     override fun visitExprArray(node: ExprArray, ctx: Unit): Doc {
         if (node.values.isEmpty()) return text("[]")
-        val items = node.values.map { visit(it, ctx) }
+        val items = node.values.map { operand(it) }
         return bracket("[", commaJoin(items), "]")
     }
 
     override fun visitExprStruct(node: ExprStruct, ctx: Unit): Doc {
         if (node.fields.isEmpty()) return text("{}")
         val fields = node.fields.map { f ->
-            visit(f.name, ctx) cat text(": ") cat visit(f.value, ctx)
+            operand(f.name) cat text(": ") cat operand(f.value)
         }
         return bracket("{", commaJoin(fields), "}")
     }
 
     override fun visitExprOperator(node: ExprOperator, ctx: Unit): Doc {
-        val lhs = node.lhs
-        if (lhs == null) {
-            // Match SqlDialect: wrap nested operators (visitExprWrapped(operator=true)) and
-            // negative numeric literals / paths that would otherwise print as `--…`.
-            val rhsDoc = if (node.rhs is ExprOperator || unaryRhsNeedsParens(node.symbol, node.rhs)) {
-                bracket("(", visit(node.rhs, ctx), ")")
-            } else {
-                visit(node.rhs, ctx)
-            }
-            return text(node.symbol) cat rhsDoc
+        if (node.lhs == null) {
+            return text(node.symbol) cat operand(node.rhs, SqlPrecedence.rhsMin(node))
         }
-        val terms = flattenOperator(node)
+        val symbol = node.symbol
+        val terms = flattenLeft(node) { e -> if (e is ExprOperator && e.symbol == symbol) e.lhs?.let { it to e.rhs } else null }
         val docs = terms.mapIndexed { idx, term ->
-            val operandDoc = visitOperand(term.operand, operatorPrecedence(node.symbol), isRight = idx > 0)
-            if (idx == 0) operandDoc
-            else text(" ${term.precedingOp} ") cat operandDoc
+            if (idx == 0) operand(term, SqlPrecedence.of(node))
+            else text(" $symbol ") cat operand(term, SqlPrecedence.rhsMin(node))
         }
         return group(docs.reduce { acc, doc -> acc cat doc })
     }
 
-    private data class OpTerm(val operand: Expr, val precedingOp: String?)
-
-    private fun flattenOperator(node: ExprOperator): List<OpTerm> {
-        val symbol = node.symbol
-        val result = mutableListOf<OpTerm>()
-        fun collect(e: Expr, op: String?) {
-            if (e is ExprOperator && e.lhs != null && e.symbol == symbol) {
-                collect(e.lhs!!, op)
-                collect(e.rhs, e.symbol)
-            } else {
-                result.add(OpTerm(e, op))
-            }
-        }
-        collect(node.lhs!!, null)
-        collect(node.rhs, node.symbol)
-        return result
-    }
-
-    private fun visitOperand(expr: Expr, parentPrecedence: Int, isRight: Boolean = false): Doc {
-        return when {
-            expr is ExprQuerySet -> bracket("(", visitExprQuerySet(expr, Unit), ")")
-            expr is ExprOperator && expr.lhs != null -> {
-                val childPrec = operatorPrecedence(expr.symbol)
-                val needsParens = if (isRight) childPrec <= parentPrecedence else childPrec < parentPrecedence
-                if (needsParens) bracket("(", visit(expr, Unit), ")") else visit(expr, Unit)
-            }
-            else -> visit(expr, Unit)
-        }
-    }
-
-    private fun operatorPrecedence(symbol: String): Int = when (symbol) {
-        "*", "/", "%" -> 3
-        "+", "-" -> 2
-        else -> 0
-    }
-
     override fun visitExprInCollection(node: ExprInCollection, ctx: Unit): Doc {
-        val lhsDoc = visit(node.lhs, ctx)
+        val lhsDoc = operand(node.lhs, SqlPrecedence.PREDICATE)
         val notStr = if (node.isNot) " NOT IN " else " IN "
-        val rhsDoc = if (node.rhs is ExprQuerySet) {
-            bracket("(", visitExprQuerySet(node.rhs as ExprQuerySet, ctx), ")")
-        } else {
-            visit(node.rhs, ctx)
-        }
+        val rhsDoc = operand(node.rhs, SqlPrecedence.OTHER_BINARY)
         return lhsDoc cat text(notStr) cat rhsDoc
     }
 
     override fun visitExprLike(node: ExprLike, ctx: Unit): Doc {
-        val valueDoc = visit(node.value, ctx)
+        val valueDoc = operand(node.value, SqlPrecedence.PREDICATE)
         val kw = if (node.isNot) " NOT LIKE " else " LIKE "
-        val patternDoc = visit(node.pattern, ctx)
+        val patternDoc = operand(node.pattern, SqlPrecedence.OTHER_BINARY)
         val escape = node.escape
         return if (escape != null) {
-            valueDoc cat text(kw) cat patternDoc cat text(" ESCAPE ") cat visit(escape, ctx)
+            valueDoc cat text(kw) cat patternDoc cat text(" ESCAPE ") cat operand(escape)
         } else {
             valueDoc cat text(kw) cat patternDoc
         }
     }
 
     override fun visitExprBetween(node: ExprBetween, ctx: Unit): Doc {
-        val valueDoc = visit(node.value, ctx)
+        val valueDoc = operand(node.value, SqlPrecedence.PREDICATE)
         val kw = if (node.isNot) " NOT BETWEEN " else " BETWEEN "
-        val fromDoc = visit(node.from, ctx)
-        val toDoc = visit(node.to, ctx)
+        val fromDoc = operand(node.from, SqlPrecedence.OTHER_BINARY)
+        val toDoc = operand(node.to, SqlPrecedence.OTHER_BINARY)
         return group(
             valueDoc cat text(kw) cat fromDoc cat Doc.Line cat text("AND ") cat toDoc
         )
     }
 
     override fun visitExprMatch(node: ExprMatch, ctx: Unit): Doc {
-        val exprDoc = visit(node.expr, ctx)
+        // The grammar only accepts MATCH in parentheses: `( exprPrimary MATCH gpmlPatternList )`.
+        val exprDoc = operand(node.expr, SqlPrecedence.PRIMARY)
         val patternDoc = visit(node.pattern, ctx)
-        return group(exprDoc cat Doc.Line cat text("MATCH ") cat patternDoc)
+        return bracket("(", group(exprDoc cat Doc.Line cat text("MATCH ") cat patternDoc), ")")
     }
 
     override fun visitExprAnd(node: ExprAnd, ctx: Unit): Doc = visitBooleanExpr(node)
@@ -485,8 +442,9 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     // --- I. Set Operations ---
 
     private fun visitSetOp(setOp: QueryBody.SetOp): Doc {
-        val lhsDoc = visitExprAsDoc(setOp.lhs)
-        val rhsDoc = visitExprAsDoc(setOp.rhs)
+        val level = setOpLevel(setOp)
+        val lhsDoc = setOpOperand(setOp.lhs, level)
+        val rhsDoc = setOpOperand(setOp.rhs, level + 1)
         val op = buildString {
             if (setOp.isOuter) append("OUTER ")
             when (setOp.type.setOpType.code()) {
@@ -502,12 +460,22 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
         return group(lhsDoc cat Doc.Line cat text(op) cat Doc.Line cat rhsDoc)
     }
 
-    private fun visitExprAsDoc(expr: Expr): Doc {
-        return when (expr) {
-            is ExprQuerySet -> visitExprQuerySet(expr, Unit)
-            else -> visit(expr, Unit)
-        }
+    /**
+     * Prints an operand of a set operation. INTERSECT binds more tightly than UNION and EXCEPT, and all three are
+     * left-associative, so an operand is wrapped when its set operation is below [min]. An operand with its own
+     * WITH, ORDER BY, LIMIT or OFFSET is always wrapped.
+     */
+    private fun setOpOperand(expr: Expr, min: Int): Doc {
+        if (expr !is ExprQuerySet) return operand(expr, SqlPrecedence.PRIMARY)
+        val doc = visitExprQuerySet(expr, Unit)
+        val body = expr.body
+        val ownClauses = expr.with != null || expr.orderBy != null || expr.limit != null || expr.offset != null
+        val loose = body is QueryBody.SetOp && setOpLevel(body) < min
+        return if (ownClauses || loose) bracket("(", doc, ")") else doc
     }
+
+    private fun setOpLevel(setOp: QueryBody.SetOp): Int =
+        if (setOp.type.setOpType.code() == SetOpType.INTERSECT) INTERSECT_LEVEL else UNION_EXCEPT_LEVEL
 
     // --- J. Other Clauses ---
 
@@ -525,7 +493,7 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
             else -> "GROUP BY"
         }
         val keys = groupBy.keys.map { key ->
-            val keyDoc = visit(key.expr, Unit)
+            val keyDoc = operand(key.expr)
             val alias = key.asAlias
             if (alias != null) keyDoc cat text(" AS ${alias.sql()}") else keyDoc
         }
@@ -545,7 +513,7 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
 
     private fun visitLetClause(let: Let): Doc {
         val bindings = let.bindings.map { b ->
-            visit(b.expr, Unit) cat text(" AS ${b.asAlias.sql()}")
+            operand(b.expr) cat text(" AS ${b.asAlias.sql()}")
         }
         return commaSeparated("LET", bindings)
     }
@@ -576,25 +544,6 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
         return commaSeparated("WINDOW", defs)
     }
 
-    /**
-     * Unary `-` glued to a negative numeric token prints as `--…`, which SQL reads as a line comment.
-     * Parenthesize those operands (`- -1` → `-(-1)`). Paths rooted at a negative literal are handled
-     * by [SqlDialect.visitExprPath] via [defaultReturn], yielding `-(-1)[0]`.
-     */
-    private fun unaryRhsNeedsParens(symbol: String, rhs: Expr): Boolean {
-        if (!symbol.endsWith("-")) {
-            return false
-        }
-        if (rhs !is ExprLit) {
-            return false
-        }
-        val lit = rhs.lit
-        return when (lit.code()) {
-            Literal.INT_NUM, Literal.EXACT_NUM, Literal.APPROX_NUM -> lit.numberValue().startsWith('-')
-            else -> false
-        }
-    }
-
     // --- K. Helpers ---
 
     private fun clause(kw: String, body: Doc): Doc {
@@ -610,3 +559,14 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
         return text(node.sql(layout = SqlLayout.ONELINE, dialect = SqlDialect.STANDARD))
     }
 }
+
+/**
+ * The prefix the parser adds to the name of a function that has no source form, such as DATE_ADD.
+ */
+internal const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"
+
+/**
+ * Set-operation levels: INTERSECT binds more tightly than UNION and EXCEPT.
+ */
+private const val UNION_EXCEPT_LEVEL: Int = 1
+private const val INTERSECT_LEVEL: Int = 2

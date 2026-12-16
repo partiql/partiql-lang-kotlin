@@ -28,6 +28,75 @@ internal object NumberUtils {
     internal val MATH_CONTEXT = MathContext(38, RoundingMode.HALF_EVEN)
 
     /**
+     * The decimal value of a finite double: the decimal with the fewest significant digits that reads back as [value],
+     * and of two with that many digits, the one nearer its exact value. This is how PostgreSQL 17 and Trino 484 turn a
+     * double into a decimal (`1e23` is `100000000000000000000000`, `0.1` is `0.1`), and what Java 19's `Double.toString`
+     * prints. `BigDecimal.valueOf(Double)` and Kotlin's `toBigDecimal()` go through `Double.toString`, which isn't always
+     * the shortest before Java 19: on Java 11 and 17, `1e23` prints as `9.999999999999999E22`, so the result would depend
+     * on the JVM.
+     *
+     * The decimals that read back as a double form one interval around its exact value. So if any decimal with `p` significant
+     * digits is in it, so is one of the two `p`-digit neighbors of the exact value, the one just below or just above, and
+     * trying both for `p` from 1 up finds the shortest. Trying only the nearer one misses cases: for
+     * `5.6843418860808015E-14`, 16 digits round half-even down to a decimal that doesn't read back, while the one above,
+     * `5.684341886080802E-14`, does. Seventeen digits always read back.
+     */
+    internal fun decimalOf(value: Double): BigDecimal {
+        require(value.isFinite()) { "not a finite double: $value" }
+        if (value == 0.0) return BigDecimal.ZERO
+        val d = Math.abs(value)
+        val exact = BigDecimal(d)
+        for (p in 1..17) {
+            val below = exact.round(MathContext(p, RoundingMode.DOWN))
+            val above = exact.round(MathContext(p, RoundingMode.UP))
+            val fits = listOf(below, above).filter { it.toDouble() == d }
+            if (fits.isNotEmpty()) {
+                val shortest = fits.minWith(compareBy<BigDecimal> { (it - exact).abs() }.thenBy { it.unscaledValue().testBit(0) })
+                    .stripTrailingZeros()
+                return if (value < 0) shortest.negate() else shortest
+            }
+        }
+        error("17 significant digits always read back as a double")
+    }
+
+    /**
+     * A finite double as PartiQL's `CAST(x AS STRING)` writes it: `Double.toString`'s format, with [decimalOf]'s digits,
+     * so the text is the same on every JVM. `Double.toString` writes plain digits with at least one after the period
+     * for a magnitude from 10^-3 up to 10^7 (`1000.0`, `0.001`), and otherwise one digit, a period, digits and an
+     * exponent (`1.0E7`, `1.5E-4`). Its digits are the shortest that read back only from Java 19 on, so on Java 11 and
+     * 17 `CAST(1e23 AS STRING)` is `9.999999999999999E22`; this writes `1.0E23`, as Java 19 and later do.
+     */
+    internal fun castText(value: Double): String {
+        if (value == 0.0) return if (1.0 / value < 0) "-0.0" else "0.0"
+        val magnitude = Math.abs(value)
+        val shortest = decimalOf(magnitude)
+        val sign = if (value < 0) "-" else ""
+        if (magnitude >= 1e-3 && magnitude < 1e7) {
+            val plain = shortest.toPlainString()
+            return sign + if (plain.contains('.')) plain else "$plain.0"
+        }
+        return sign + scientific(shortest)
+    }
+
+    /**
+     * A finite double as SQL:2023's approximate numeric literal (Subclause 6.13, General Rule 12b): `0E0` for zero, and
+     * otherwise the shortest literal whose mantissa is one digit, a period and an unsigned integer, such as `1.5E0` or
+     * `-1.0E-7`. Its digits are [decimalOf]'s, so it reads back as the same double on every JVM. It is also valid JSON
+     * text for a number, which reads back as `DOUBLE PRECISION` because it has an exponent.
+     */
+    internal fun approximateLiteral(value: Double): String {
+        if (value == 0.0) return "0E0"
+        return (if (value < 0) "-" else "") + scientific(decimalOf(Math.abs(value)))
+    }
+
+    /** A positive decimal as one digit, a period, at least one more digit and an exponent: `1.0E23`, `1.5E-4`. */
+    private fun scientific(d: BigDecimal): String {
+        val digits = d.unscaledValue().toString()
+        val exponent = digits.length - 1 - d.scale()
+        return "${digits[0]}.${digits.substring(1).ifEmpty { "0" }}E$exponent"
+    }
+
+    /**
      * Checks the result of SUM or AVG over decimals, which add exactly. A result that needs more than 38 digits raises
      * the same NUMERIC_VALUE_OUT_OF_RANGE as `+`, instead of being rounded to 38 digits. Only the result is checked, not
      * each partial sum, so the order of the rows doesn't matter (SQL:2023 §10.9 General Rule 7.d.vi, data exception

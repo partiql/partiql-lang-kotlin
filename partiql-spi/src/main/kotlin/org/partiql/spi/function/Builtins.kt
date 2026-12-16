@@ -198,6 +198,16 @@ internal object Builtins {
         FnLike,
         FnLikeEscape,
 
+        FnJsonParse.JSON,
+        FnJsonParse.JSON_UNIQUE_KEYS,
+        FnJsonPathCheck,
+        FnJsonQueryOperators.JSON_VALUE,
+        FnJsonQueryOperators.JSON_QUERY,
+        FnJsonQueryOperators.JSON_QUERY_RETURNING,
+        FnJsonQueryOperators.JSON_EXISTS,
+        FnJsonQueryOperators.JSON_VALUE_DEFAULT,
+        FnPathWildcardCheck,
+
         FnLower,
 
         FnLt,

@@ -17,6 +17,7 @@
   * [Further Reading](https://github.com/partiql/partiql-lang-kotlin/wiki/Further-Reading)
 * Clauses
   * [EXPLAIN](https://github.com/partiql/partiql-lang-kotlin/wiki/Explain)
+  * [WITH (Common Table Expressions)](https://github.com/partiql/partiql-lang-kotlin/wiki/Common-Table-Expressions)
 * Testing
   * [Writing PartiQL Unit Tests](https://github.com/partiql/partiql-lang-kotlin/wiki/PartiQL-Code-Coverage)
 * Serde

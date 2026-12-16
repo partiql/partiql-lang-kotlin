@@ -7,6 +7,56 @@ import org.partiql.spi.errors.Severity
 import org.partiql.spi.types.PType
 
 internal object PErrors {
+    /**
+     * @see PError.INVALID_JSON_TEXT
+     */
+    fun invalidJsonTextException(reason: String, offset: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>("REASON" to reason)
+        if (offset != null && offset >= 0) properties["OFFSET"] = offset
+        return PRuntimeException(PError(PError.INVALID_JSON_TEXT, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties))
+    }
+
+    /**
+     * @see PError.INVALID_JSON_PATH
+     */
+    fun invalidJsonPathException(reason: String, offset: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>("REASON" to reason)
+        if (offset != null && offset >= 0) properties["OFFSET"] = offset
+        return PRuntimeException(PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, properties))
+    }
+
+    /**
+     * @see PError.JSON_LIMIT_EXCEEDED
+     */
+    fun jsonLimitExceededException(limit: String, max: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>("LIMIT" to limit)
+        if (max != null) properties["MAX"] = max
+        return PRuntimeException(PError(PError.JSON_LIMIT_EXCEEDED, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties))
+    }
+
+    /**
+     * @see PError.JSON_DUPLICATE_KEY
+     */
+    fun jsonDuplicateKeyException(offset: Long?): PRuntimeException {
+        val properties = mutableMapOf<String, Any>()
+        if (offset != null && offset >= 0) properties["OFFSET"] = offset
+        return PRuntimeException(PError(PError.JSON_DUPLICATE_KEY, Severity.ERROR(), PErrorKind.EXECUTION(), null, properties))
+    }
+
+    /**
+     * @see PError.FEATURE_NOT_SUPPORTED
+     */
+    fun featureNotSupportedException(featureName: String): PRuntimeException {
+        return PRuntimeException(PError(PError.FEATURE_NOT_SUPPORTED, Severity.ERROR(), PErrorKind.EXECUTION(), null, mapOf("FEATURE_NAME" to featureName)))
+    }
+
+    /**
+     * @see PError.INTERRUPTED
+     */
+    fun interruptedException(): PRuntimeException {
+        return PRuntimeException(PError(PError.INTERRUPTED, Severity.ERROR(), PErrorKind.EXECUTION(), null, emptyMap()))
+    }
+
     fun internalErrorException(cause: Throwable): PRuntimeException {
         return PRuntimeException(internalError(cause))
     }
@@ -25,6 +75,20 @@ internal object PErrors {
             )
         )
     }
+
+    /**
+     * @see PError.UNDEFINED_CAST
+     */
+    fun castUndefinedException(input: PType, target: PType): PRuntimeException = PRuntimeException(
+        PError(PError.UNDEFINED_CAST, Severity.ERROR(), PErrorKind.EXECUTION(), null, mapOf("INPUT_TYPE" to input, "TARGET_TYPE" to target))
+    )
+
+    /**
+     * @see PError.INVALID_CHAR_VALUE_FOR_CAST
+     */
+    fun invalidCharValueForCastException(value: String): PRuntimeException = PRuntimeException(
+        PError(PError.INVALID_CHAR_VALUE_FOR_CAST, Severity.ERROR(), PErrorKind.EXECUTION(), null, mapOf("VALUE" to value))
+    )
 
     fun numericValueOutOfRangeException(value: String, type: PType): PRuntimeException {
         return PRuntimeException(

@@ -5,6 +5,7 @@ import org.partiql.eval.ExprRelation
 import org.partiql.eval.ExprValue
 import org.partiql.eval.Row
 import org.partiql.eval.internal.helpers.DatumUtils.lowerSafe
+import org.partiql.eval.internal.helpers.JsonValues
 import org.partiql.eval.internal.helpers.PErrors
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
@@ -59,6 +60,7 @@ internal sealed class RelOpUnpivot : ExprRelation {
 
         override fun input(): Datum {
             val v = expr.eval(env.push(Row())).lowerSafe()
+            JsonValues.rejectUnpivot(v)
             val type = v.type
             if (type.code() != PType.STRUCT && type.code() != PType.ROW && type.code() != PType.MAP) {
                 throw PErrors.structureExpectedException(type)
@@ -82,6 +84,7 @@ internal sealed class RelOpUnpivot : ExprRelation {
 
         override fun input(): Datum {
             val v = expr.eval(env.push(Row())).lowerSafe()
+            JsonValues.rejectUnpivot(v)
             if (v.isMissing) {
                 return Datum.struct(emptyList())
             }

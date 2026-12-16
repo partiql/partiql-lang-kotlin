@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For release notes for `0.x`, see [archive/CHANGELOG-0.x.md](./archive/CHANGELOG-0.x.md).
 
+## [1.11.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.11.0) - 2026-12-15
+
+### Added
+
+- **EXPERIMENTAL**: Added `SqlPrecedence`, the precedence levels of PartiQL expressions, for printers that need to know when to add parentheses.
+
+### Fixed
+
+- Fixed `SqlDialect` and `partiql fmt` dropping parentheses, `ROW`, and `DATE_ADD`/`DATE_DIFF` names, so their output parses back to the same query ([#2066](https://github.com/partiql/partiql-lang-kotlin/issues/2066)).
+
+### Contributors
+
+- Thank you to all who have contributed!
+- @XuechunHHH
+
+## [1.10.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.10.0) - 2026-12-09
+
+### Added
+
+- **EXPERIMENTAL**: Added support for recursive common table expressions (`WITH RECURSIVE`) of the form `<non-recursive query> UNION [ALL] <recursive query>`, and the `PError.INVALID_RECURSIVE_QUERY` error code.
+- **EXPERIMENTAL**: Added the `RelRecursiveUnion` and `RexWorkingTable` plan operators, and `WithListElement.getColumns()`.
+
+### Contributors
+
+- Thank you to all who have contributed!
+- @xd1313113
+
+## [1.9.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.9.0) - 2026-12-03
+
+### Added
+
+- **EXPERIMENTAL**: Added `PError.INVALID_JSON_TEXT` and `PError.JSON_LIMIT_EXCEEDED`, for invalid JSON text and for a JSON text or SQL/JSON path past a limit. `partiql-spi` now depends on `jackson-core` 2.17.3.
+- **EXPERIMENTAL**: Added `JSON(text [FORMAT JSON] [WITH | WITHOUT UNIQUE [KEYS]])`, which parses JSON text into a value of type `JSON`. An unqualified one-argument `json(x)` now means this operator.
+- **EXPERIMENTAL**: Added `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS`. An unqualified `json_value`, `json_query` or `json_exists` call with a literal path is now that operator.
+- **EXPERIMENTAL**: Added `PError.INVALID_JSON_PATH`, the compile error for an invalid SQL/JSON path.
+- **EXPERIMENTAL**: Added iteration over an SQL/JSON array in `FROM`, one row per element of type `JSON`, with `AT` counting from 0.
+
+### Changed
+
+- Changed `partiql-spi` to bundle the ANTLR 4.10.1 runtime, shaded under `org.partiql.spi.thirdparty.antlr` so it can't conflict with an application's ANTLR, which adds about 290 KB to the jar.
+- **EXPERIMENTAL**: Changed `Datum.jsonScalar` to reject an infinite or `NaN` `DOUBLE`, which JSON has no number for.
+- **EXPERIMENTAL**: Changed a path step or `UNPIVOT` on a value of type `JSON`, and `SELECT x.*` on a value typed `JSON`, to raise `FEATURE_NOT_SUPPORTED` in both modes; the plan of a `[*]` or `.*` whose root type is only known at runtime now calls a hidden `path_wildcard_check`.
+
+### Fixed
+
+- Fixed `Datum.varchar` and `Datum.character`, and so `CAST` to `VARCHAR(n)` and `CHAR(n)`, to count characters as code points, so they no longer split an emoji and pad `CHAR(n)` to `n` characters ([#2049](https://github.com/partiql/partiql-lang-kotlin/issues/2049)).
+- Fixed `AT` in a permissive lateral `FROM` giving `MISSING` for every row after one whose value wasn't an array.
+
+### Contributors
+
+- Thank you to all who have contributed!
+- @XuechunHHH
+
 ## [1.8.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.8.0) - 2026-11-30
 
 ### Added

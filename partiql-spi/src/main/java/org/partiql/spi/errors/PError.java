@@ -216,6 +216,8 @@ public final class PError extends Enum {
                 return "FUNCTION_TYPE_MISMATCH";
             case FUNCTION_AMBIGUOUS:
                 return "FUNCTION_AMBIGUOUS";
+            case INVALID_RECURSIVE_QUERY:
+                return "INVALID_RECURSIVE_QUERY";
             case VAR_REF_NOT_FOUND:
                 return "VAR_REF_NOT_FOUND";
             case VAR_REF_AMBIGUOUS:
@@ -252,6 +254,14 @@ public final class PError extends Enum {
                 return "MAP_DUPLICATE_KEY";
             case INVALID_WINDOW_FUNCTION:
                 return "INVALID_WINDOW_FUNCTION";
+            case INVALID_JSON_TEXT:
+                return "INVALID_JSON_TEXT";
+            case JSON_LIMIT_EXCEEDED:
+                return "JSON_LIMIT_EXCEEDED";
+            case JSON_DUPLICATE_KEY:
+                return "JSON_DUPLICATE_KEY";
+            case INVALID_JSON_PATH:
+                return "INVALID_JSON_PATH";
             default:
                 throw new UnsupportedCodeException(code);
         }
@@ -738,4 +748,105 @@ public final class PError extends Enum {
      * </p>
      */
     public static final int INVALID_WINDOW_FUNCTION = 29;
+
+    /**
+     * <p>
+     * This is a runtime error where a string that should hold JSON text does not, as SQL:2023 (ISO/IEC 9075-2)
+     * Subclause 9.42, "Parsing JSON text", and RFC 8259 define it (data exception 22032, invalid JSON text). A
+     * repeated key when the parse asks for unique keys is {@link #JSON_DUPLICATE_KEY} instead. In permissive mode it
+     * gives MISSING.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>REASON</b> ({@link String}): What is wrong with the text.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text where the problem was found, starting at 0.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>Invalid JSON text at offset [offset]: [reason].</code>
+     * </p>
+     */
+    public static final int INVALID_JSON_TEXT = 30;
+
+    /**
+     * <p>
+     * This is an error where JSON text, or an SQL/JSON path, goes over one of the implementation's limits, such as
+     * a nesting depth or the length of a string (SQL:2023 leaves these to the implementation). It is an error in
+     * both modes, because it is a resource limit, not bad data. For JSON text it is raised at runtime. For a path,
+     * a limit on the path string itself is raised when the query is compiled, and a limit on the items a path
+     * produces when it runs.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>LIMIT</b> ({@link String}): Which limit was exceeded, such as "nesting depth". The name of a limit of
+     * an SQL/JSON path starts with "path", such as "path nesting".</li>
+     * <li><b>MAX</b> ({@link Long}): The limit's value.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>JSON text exceeds the [limit] limit of [max].</code>
+     * </p>
+     */
+    public static final int JSON_LIMIT_EXCEEDED = 31;
+
+    /**
+     * <p>
+     * This is a runtime error where JSON text repeats a key in an object, and the parse asks for unique keys, as with
+     * {@code JSON(text WITH UNIQUE KEYS)} (SQL:2023 Subclause 9.42, data exception 22037, non-unique keys in a JSON
+     * object). In permissive mode it gives MISSING, like invalid JSON text.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>OFFSET</b> ({@link Long}): The character offset in the text of the repeated key, starting at 0.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>JSON text repeats a key at offset [offset], which WITH UNIQUE KEYS does not allow.</code>
+     * </p>
+     */
+    public static final int JSON_DUPLICATE_KEY = 32;
+
+    /**
+     * <p>
+     * This is a compile-time error where the path string of {@code JSON_VALUE}, {@code JSON_QUERY} or
+     * {@code JSON_EXISTS} is not a valid SQL/JSON path (SQL:2023 Subclause 9.46, Syntax Rule 3), names a variable
+     * that the {@code PASSING} clause doesn't bind (Syntax Rule 4), or is not a character string literal
+     * ({@code <JSON path specification>}). It is an error in both modes.
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>REASON</b> ({@link String}): What is wrong with the path.</li>
+     * <li><b>OFFSET</b> ({@link Long}): The character (code point) offset in the path string where the problem was
+     * found, starting at 0.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>Invalid SQL/JSON path at offset [offset]: [reason].</code>
+     * </p>
+     */
+    public static final int INVALID_JSON_PATH = 33;
+
+    /**
+     * <p>
+     * This is a semantic error, where a recursive WITH list element (recursive common table expression) does not
+     * satisfy the restrictions on recursive queries. For example, the element is missing its column list, it is not of
+     * the form {@code seed UNION [ALL] recursive}, or it references itself more than once or from a disallowed
+     * position (e.g. a subquery, an aggregation, or the null-producing side of an outer join).
+     * </p>
+     * <p>
+     * Potentially available properties:
+     * <ul>
+     * <li><b>NAME</b> ({@link String}): The name of the WITH list element.</li>
+     * <li><b>MESSAGE</b> ({@link String}): A description of the violated restriction.</li>
+     * </ul>
+     * </p>
+     * <p>
+     * Example error message: <code>[location]: Invalid recursive query [name]: [message].</code>
+     * </p>
+     */
+    public static final int INVALID_RECURSIVE_QUERY = 34;
 }

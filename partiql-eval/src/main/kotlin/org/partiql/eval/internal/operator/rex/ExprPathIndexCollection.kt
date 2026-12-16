@@ -3,6 +3,7 @@ package org.partiql.eval.internal.operator.rex
 import org.partiql.eval.Environment
 import org.partiql.eval.ExprValue
 import org.partiql.eval.internal.helpers.DatumUtils.lowerSafe
+import org.partiql.eval.internal.helpers.JsonValues
 import org.partiql.eval.internal.helpers.PErrors
 import org.partiql.spi.types.PType
 import org.partiql.spi.value.Datum
@@ -17,6 +18,7 @@ internal class ExprPathIndexCollection(
     }
 
     fun evalWithInput(input: Datum, env: Environment): Datum {
+        JsonValues.rejectPathStep(input)
         // A VARIANT holding an Ion list or S-expression lowers to an ARRAY, so it is indexed the same way.
         val collection = input.lowerSafe()
         if (collection.isMissing) {

@@ -25,6 +25,8 @@ internal class ExprPermissive(private var expr: ExprValue) :
                 PError.TYPE_UNEXPECTED,
                 PError.UNDEFINED_CAST,
                 PError.INVALID_CHAR_VALUE_FOR_CAST,
+                PError.INVALID_JSON_TEXT,
+                PError.JSON_DUPLICATE_KEY,
                 PError.PATH_KEY_NEVER_SUCCEEDS,
                 PError.MAP_KEY_NOT_FOUND,
                 PError.MAP_KEY_TYPE_MISMATCH -> Datum.missing()

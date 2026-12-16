@@ -10,6 +10,7 @@ import com.amazon.ionelement.api.ionNull
 import com.amazon.ionelement.api.ionString
 import com.amazon.ionelement.api.ionSymbol
 import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
@@ -21,6 +22,7 @@ import org.partiql.ast.Ast.excludeStepCollIndex
 import org.partiql.ast.Ast.excludeStepCollWildcard
 import org.partiql.ast.Ast.excludeStepStructField
 import org.partiql.ast.Ast.excludeStepStructWildcard
+import org.partiql.ast.Ast.exprAnd
 import org.partiql.ast.Ast.exprArray
 import org.partiql.ast.Ast.exprBag
 import org.partiql.ast.Ast.exprBetween
@@ -33,6 +35,7 @@ import org.partiql.ast.Ast.exprCoalesce
 import org.partiql.ast.Ast.exprExtract
 import org.partiql.ast.Ast.exprInCollection
 import org.partiql.ast.Ast.exprIsType
+import org.partiql.ast.Ast.exprJsonParse
 import org.partiql.ast.Ast.exprLike
 import org.partiql.ast.Ast.exprLit
 import org.partiql.ast.Ast.exprMap
@@ -42,6 +45,7 @@ import org.partiql.ast.Ast.exprNot
 import org.partiql.ast.Ast.exprNullIf
 import org.partiql.ast.Ast.exprNullPredicate
 import org.partiql.ast.Ast.exprOperator
+import org.partiql.ast.Ast.exprOr
 import org.partiql.ast.Ast.exprOverlaps
 import org.partiql.ast.Ast.exprOverlay
 import org.partiql.ast.Ast.exprPath
@@ -202,6 +206,34 @@ class SqlDialectTest {
     @MethodSource("exprCaseCases")
     @Execution(ExecutionMode.CONCURRENT)
     fun testExprCase(case: Case) = case.assert()
+
+    @ParameterizedTest(name = "expr.subquery in a list #{index}")
+    @MethodSource("subqueryInListCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun testSubqueryInList(case: Case) = case.assert()
+
+    @ParameterizedTest(name = "expr.precedence #{index}")
+    @MethodSource("precedenceCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun testPrecedence(case: Case) = case.assert()
+
+    // A subclass whose visitExprWrapped never wraps operators still gets the grouping that precedence needs.
+    @Test
+    fun testPrecedenceWithoutOperatorWrapping() {
+        val dialect = object : SqlDialect() {
+            override fun visitExprWrapped(node: Expr, tail: SqlBlock, operator: Boolean): SqlBlock =
+                super.visitExprWrapped(node, tail, false)
+        }
+        val cases = listOf(
+            "(a + b) * c" to exprOperator("*", exprOperator("+", v("a"), v("b")), v("c")),
+            "a + b * c" to exprOperator("+", v("a"), exprOperator("*", v("b"), v("c"))),
+            "a - (b - c)" to exprOperator("-", v("a"), exprOperator("-", v("b"), v("c"))),
+            "-(-a)" to exprOperator("-", null, exprOperator("-", null, v("a"))),
+        )
+        for ((expected, node) in cases) {
+            Assertions.assertEquals(expected, node.sql(layout = SqlLayout.ONELINE, dialect = dialect))
+        }
+    }
 
     // SELECT-FROM-WHERE
 
@@ -416,7 +448,7 @@ class SqlDialectTest {
                 )
             ),
             expect(
-                "+-1",
+                "+(-1)",
                 exprOperator(symbol = "+", lhs = null, rhs = exprLit(intNum(-1)))
             ),
             expect(
@@ -784,6 +816,31 @@ class SqlDialectTest {
 
         @JvmStatic
         fun exprCallCases() = listOf(
+            // A call of a function named json prints delimited, so it doesn't read back as JSON(...).
+            expect(
+                "\"json\"(1)",
+                exprCall(
+                    function = Identifier.of(regular("json")),
+                    args = listOf(exprLit(intNum(1))),
+                    setq = null
+                )
+            ),
+            expect(
+                "\"json\"(1)",
+                exprCall(
+                    function = Identifier.of(regular("JSON")),
+                    args = listOf(exprLit(intNum(1))),
+                    setq = null
+                )
+            ),
+            expect(
+                "json(1, 2)",
+                exprCall(
+                    function = Identifier.of(regular("json")),
+                    args = listOf(exprLit(intNum(1)), exprLit(intNum(2))),
+                    setq = null
+                )
+            ),
             expect(
                 "foo(1)",
                 exprCall(
@@ -1279,6 +1336,21 @@ class SqlDialectTest {
                     lhs = v("x"),
                     rhs = v("y")
                 )
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON(x)",
+                exprJsonParse(value = v("x"), uniqueKeys = false)
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON(x WITH UNIQUE KEYS)",
+                exprJsonParse(value = v("x"), uniqueKeys = true)
+            ),
+            @Suppress("DEPRECATION")
+            expect(
+                "JSON('{\"a\": 1}')",
+                exprJsonParse(value = exprLit(string("{\"a\": 1}")), uniqueKeys = false)
             ),
             expect(
                 "TRIM(x)",
@@ -4966,6 +5038,76 @@ class SqlDialectTest {
         ): Case {
             return Case.Success(node, expected)
         }
+
+        // A query expression keeps its parentheses as an element of a list (#2066).
+        @JvmStatic
+        fun subqueryInListCases() = listOf(
+            expect(
+                "abs((SELECT a FROM T))",
+                exprCall(function = Identifier.of(regular("abs")), args = listOf(subquery()), setq = null)
+            ),
+            expect(
+                "power((SELECT a FROM T), (SELECT a FROM T))",
+                exprCall(function = Identifier.of(regular("power")), args = listOf(subquery(), subquery()), setq = null)
+            ),
+            expect(
+                "SUM(DISTINCT (SELECT a FROM T))",
+                exprCall(function = Identifier.of(regular("SUM")), args = listOf(subquery()), setq = SetQuantifier.DISTINCT())
+            ),
+            expect(
+                "abs(abs((SELECT a FROM T)))",
+                exprCall(
+                    function = Identifier.of(regular("abs")),
+                    args = listOf(exprCall(function = Identifier.of(regular("abs")), args = listOf(subquery()), setq = null)),
+                    setq = null
+                )
+            ),
+            expect("COALESCE((SELECT a FROM T), 0)", exprCoalesce(listOf(subquery(), exprLit(intNum(0))))),
+            expect("NULLIF(x, (SELECT a FROM T))", exprNullIf(v("x"), subquery())),
+            expect("[(SELECT a FROM T), 1]", exprArray(listOf(subquery(), exprLit(intNum(1))))),
+            expect("<<(SELECT a FROM T)>>", exprBag(listOf(subquery()))),
+            expect("((SELECT a FROM T), 1)", exprRowValue(listOf(subquery(), exprLit(intNum(1))))),
+            expect(
+                "x IN ((SELECT a FROM T), 1)",
+                exprInCollection(lhs = v("x"), rhs = exprRowValue(listOf(subquery(), exprLit(intNum(1)))), not = false)
+            ),
+            // Unchanged: an operator operand and the right side of IN were already wrapped, a top-level query isn't.
+            expect("x + (SELECT a FROM T)", exprOperator(symbol = "+", lhs = v("x"), rhs = subquery())),
+            expect("x IN (SELECT a FROM T)", exprInCollection(lhs = v("x"), rhs = subquery(), not = false)),
+            expect("SELECT a FROM T", subquery()),
+        )
+
+        // An operand that binds less tightly than its position needs keeps its parentheses (#2066).
+        @JvmStatic
+        fun precedenceCases() = listOf(
+            expect("(a + b).c", exprPath(exprOperator("+", v("a"), v("b")), listOf(exprPathStepField(regular("c"))))),
+            expect("(a OR b).c", exprPath(exprOr(v("a"), v("b")), listOf(exprPathStepField(regular("c"))))),
+            expect("(NOT (a)).c", exprPath(exprNot(v("a")), listOf(exprPathStepField(regular("c"))))),
+            expect("(a IS NULL).c", exprPath(exprNullPredicate(v("a"), false), listOf(exprPathStepField(regular("c"))))),
+            expect("(-1).c", exprPath(exprLit(intNum(-1)), listOf(exprPathStepField(regular("c"))))),
+            expect("(a OR b) AND c", exprAnd(exprOr(v("a"), v("b")), v("c"))),
+            expect("a AND (b AND c)", exprAnd(v("a"), exprAnd(v("b"), v("c")))),
+            expect("a OR b AND c", exprOr(v("a"), exprAnd(v("b"), v("c")))),
+            expect("(NOT (a)) = b", exprOperator("=", exprNot(v("a")), v("b"))),
+            expect("(a IS TRUE) IS NULL", exprNullPredicate(exprBoolTest(v("a"), false, TruthValue.TRUE()), false)),
+            expect("(a LIKE b ESCAPE c) OR d", exprOr(exprLike(v("a"), v("b"), v("c"), false), v("d"))),
+            expect("a BETWEEN b AND (c AND d)", exprBetween(v("a"), v("b"), exprAnd(v("c"), v("d")), false)),
+            expect("-(-1)", exprOperator("-", null, exprLit(intNum(-1)))),
+            expect("ROW(1, 2)", exprRowValue(listOf(exprLit(intNum(1)), exprLit(intNum(2))), true)),
+            expect("f((VALUES (1)), 2)", exprCall(Identifier.of(regular("f")), listOf(exprValues(listOf(exprRowValue(listOf(exprLit(intNum(1)))))), exprLit(intNum(2))), null)),
+            expect("DATE_ADD(DAY, 1, d)", exprCall(Identifier.of(regular("\uFDEFdate_add_day")), listOf(exprLit(intNum(1)), v("d")), null)),
+            expect("DATE_DIFF(YEAR, a, b)", exprCall(Identifier.of(regular("\uFDEFdate_diff_year")), listOf(v("a"), v("b")), null)),
+            expect("x = ((a, b) OVERLAPS (c, d))", exprOperator("=", v("x"), exprOverlaps(exprRowValue(listOf(v("a"), v("b"))), exprRowValue(listOf(v("c"), v("d")))))),
+            expect("(a, b) OVERLAPS (c, d) = e", exprOperator("=", exprOverlaps(exprRowValue(listOf(v("a"), v("b"))), exprRowValue(listOf(v("c"), v("d")))), v("e"))),
+            // A hidden name whose field isn't a datetime field prints as it is.
+            expect("\uFDEFdate_add_week(1, d)", exprCall(Identifier.of(regular("\uFDEFdate_add_week")), listOf(exprLit(intNum(1)), v("d")), null)),
+            // Unchanged: these already bind tightly enough.
+            expect("a AND b AND c", exprAnd(exprAnd(v("a"), v("b")), v("c"))),
+            expect("a LIKE b = c", exprOperator("=", exprLike(v("a"), v("b"), null, false), v("c"))),
+            expect("abs(a).c", exprPath(exprCall(Identifier.of(regular("abs")), listOf(v("a")), null), listOf(exprPathStepField(regular("c"))))),
+        )
+
+        private fun subquery() = qSet(sfw(select("a"), table("T")))
 
         // DSL shorthand
 

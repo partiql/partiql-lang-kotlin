@@ -45,21 +45,25 @@ import org.partiql.planner.internal.ir.relOpSort
 import org.partiql.planner.internal.ir.relOpUnpivot
 import org.partiql.planner.internal.ir.relOpWindow
 import org.partiql.planner.internal.ir.relOpWindowWindowFunction
+import org.partiql.planner.internal.ir.relOpWithWithListElement
 import org.partiql.planner.internal.ir.relType
 import org.partiql.planner.internal.ir.rex
 import org.partiql.planner.internal.ir.rexOpCoalesce
 import org.partiql.planner.internal.ir.rexOpCollection
 import org.partiql.planner.internal.ir.rexOpErr
+import org.partiql.planner.internal.ir.rexOpLit
 import org.partiql.planner.internal.ir.rexOpMap
 import org.partiql.planner.internal.ir.rexOpMapEntry
 import org.partiql.planner.internal.ir.rexOpNullif
 import org.partiql.planner.internal.ir.rexOpPathIndex
 import org.partiql.planner.internal.ir.rexOpPathKey
 import org.partiql.planner.internal.ir.rexOpPivot
+import org.partiql.planner.internal.ir.rexOpSelect
 import org.partiql.planner.internal.ir.rexOpStruct
 import org.partiql.planner.internal.ir.rexOpStructField
 import org.partiql.planner.internal.ir.rexOpSubquery
 import org.partiql.planner.internal.ir.rexOpVarLocal
+import org.partiql.planner.internal.ir.rexOpWorkingTable
 import org.partiql.planner.internal.ir.statementQuery
 import org.partiql.planner.internal.ir.util.PlanRewriter
 import org.partiql.planner.internal.typer.DynamicTyper.Companion.getCommonSuperType
@@ -72,6 +76,7 @@ import org.partiql.spi.errors.PErrorKind
 import org.partiql.spi.errors.PErrorListener
 import org.partiql.spi.errors.PRuntimeException
 import org.partiql.spi.errors.Severity
+import org.partiql.spi.function.FnOverload
 import org.partiql.spi.types.PType
 import org.partiql.spi.types.PTypeField
 import org.partiql.spi.value.Datum
@@ -122,6 +127,23 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         return statementQuery(root)
     }
     internal companion object {
+
+        /**
+         * A path step (`.key`, `['key']`, `[n]`, `[*]`, `.*`) on a value of type JSON is SQL:2023's simplified accessor
+         * (§6.36, the JSON type RFC's "Reading JSON with path steps"), which isn't implemented yet. A root typed JSON is a
+         * compile error, not a result the RFC doesn't give; the JSON query operators read members until then. The RFC
+         * leaves `[*]` and `.*` open even after the accessor's first steps (T860). A root whose type is only known at
+         * runtime is checked by the eval path-step operators, and for `[*]` and `.*` by the hidden
+         * `path_wildcard_check` (see `guardPathWildcard`). The same name is in eval's `JsonValues` and in spi's
+         * `FnPathWildcardCheck`; a test checks that all three match.
+         */
+        internal const val JSON_PATH_STEP = "a path step on a value of type JSON (the simplified accessor)"
+
+        /** `UNPIVOT` of a value of type JSON: the JSON type RFC doesn't specify it. */
+        internal const val JSON_UNPIVOT = "UNPIVOT of a value of type JSON"
+
+        /** `SELECT x.*` where `x` is typed JSON: the JSON type RFC leaves `.*` on JSON open. */
+        internal const val JSON_SELECT_STAR = "x.* in a SELECT list on a value of type JSON"
 
         /**
          * The aggregates that may be used as window functions; the parser only produces these.
@@ -247,6 +269,54 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             listener.report(problem)
             return rex(CompilerType(type, isMissingValue = true), rexOpErr(problem))
         }
+
+        /**
+         * A call that matches no overload is a warning, so the query still plans and gives MISSING or an error at
+         * runtime. `JSON(...)` with an argument whose type is known and isn't a string is a compile error instead, as
+         * the JSON type RFC (partiql/partiql-lang#107, "Parsing JSON text") says. It is reported as TYPE_UNEXPECTED,
+         * with the string types `JSON(...)` accepts, because the user wrote `JSON(...)`, not a call of a function.
+         */
+        fun typeMismatch(id: Identifier, argTypes: List<PType>, candidates: List<FnOverload>?): PError {
+            val name = if (id.hasQualifier()) null else id.getIdentifier().getText()
+            return if (name in FunctionUtils.JSON_PARSE_FUNCTIONS) {
+                PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES, Severity.ERROR())
+            } else if (name in FunctionUtils.JSON_QUERY_FUNCTIONS) {
+                // JSON_VALUE, JSON_QUERY and JSON_EXISTS take a string or a value of type JSON (SQL:2023 10.14 SR 1).
+                PErrors.typeUnexpected(null, argTypes.firstOrNull(), JSON_TEXT_TYPES + PType.json(), Severity.ERROR())
+            } else {
+                PErrors.functionTypeMismatch(null, id, argTypes, candidates)
+            }
+        }
+
+        /**
+         * `JSON_VALUE`, `JSON_QUERY` and `JSON_EXISTS` parse as operators only when the path is a character string
+         * literal (SQL:2023 Subclause 9.46, `<JSON path specification>`). Any other path, such as `'lax ' || '$.a'` or a
+         * column, parses as an ordinary call; with no function of that name, the error says what the operator needs
+         * instead of that a function the user didn't mean to call is missing.
+         */
+        fun notFound(id: Identifier, argTypes: List<PType>): PError {
+            // A quoted name never parses as the operator, so only a regular identifier gets the hint.
+            if (!id.hasQualifier() && id.getIdentifier().isRegular()) {
+                val operator = JSON_OPERATOR_NAMES.firstOrNull { id.getIdentifier().matches(it) }
+                if (operator != null) {
+                    return PErrors.invalidJsonPath("the path of ${operator.uppercase()} must be a character string literal")
+                }
+            }
+            return PErrors.functionNotFound(null, id, argTypes)
+        }
+
+        /** The names of the SQL/JSON query operators, as a user writes them. */
+        private val JSON_OPERATOR_NAMES = listOf("json_value", "json_query", "json_exists")
+
+        /** True for `JSON_QUERY` without `RETURNING`, with `OMIT QUOTES`, of an input declared `JSON`. */
+        fun isOmitQuotesOfJson(id: Identifier, args: List<Rex>): Boolean {
+            if (id.hasQualifier() || id.getIdentifier().getText() != FunctionUtils.OP_JSON_QUERY) return false
+            val quotes = (args.getOrNull(6)?.op as? Rex.Op.Lit)?.value ?: return false
+            return args[0].type.code() == PType.JSON && quotes.type.code() == PType.STRING && quotes.string == "OMIT"
+        }
+
+        /** The types `JSON(...)` accepts for its text. */
+        private val JSON_TEXT_TYPES: List<PType> = listOf(PType.character(), PType.varchar(), PType.clob(), PType.string())
     }
 
     /**
@@ -330,16 +400,44 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         }
 
         /**
+         * The scan and unpivot that a `[*]` or `.*` step is rewritten into are plain ones in the public plan, so when the
+         * root's type is only known at runtime, the root is wrapped in the hidden `path_wildcard_check`, which raises
+         * FEATURE_NOT_SUPPORTED for a value of type JSON (see [JSON_PATH_STEP]) and returns any other value unchanged.
+         * A root typed JSON is rejected at compile time instead, and any other root type is left as it is.
+         *
+         * So the public plan of such a query has one more call than before, even when no value is JSON at runtime; a
+         * plan consumer sees `path_wildcard_check(x)` as the scan's or unpivot's input. A public marker on the scan and
+         * the unpivot would let the evaluator do this check instead, but it would add public plan API.
+         */
+        private fun guardPathWildcard(rex: Rex, isPathWildcard: Boolean): Rex {
+            if (!isPathWildcard || rex.type.code() != PType.DYNAMIC) return rex
+            val id = Identifier.regular(FunctionUtils.OP_PATH_WILDCARD_CHECK)
+            val call = when (val resolution = env.resolveFn(id, listOf(rex))) {
+                is ScalarRoutineResolution.Success -> resolution.rex
+                else -> error("The built-in ${FunctionUtils.OP_PATH_WILDCARD_CHECK} did not resolve: $resolution")
+            }
+            return call.type(emptyList(), outer, Strategy.GLOBAL)
+        }
+
+        /**
          * The output schema of a `rel.op.scan` is the single value binding.
          */
         override fun visitRelOpScan(node: Rel.Op.Scan, ctx: Rel.Type?): Rel {
             // descend, with GLOBAL resolution strategy
             val rex = node.rex.type(emptyList(), outer, Strategy.GLOBAL)
             // compute rel type
-            val valueT = getElementTypeForFromSource(rex.type)
+            // `[*]` on a value of type JSON is the simplified accessor's wildcard step, not an iteration.
+            // The scan keeps an error rex, as a path step does, so a listener that doesn't throw still gets this error
+            // at runtime in strict mode.
+            if (node.isPathWildcard && rex.type.code() == PType.JSON) {
+                val err = errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
+                return rel(ctx!!.copyWithSchema(listOf(err.type)), relOpScan(err, node.isPathWildcard))
+            }
+            val input = guardPathWildcard(rex, node.isPathWildcard)
+            val valueT = getElementTypeForFromSource(input.type)
             val type = ctx!!.copyWithSchema(listOf(valueT))
             // rewrite
-            val op = relOpScan(rex)
+            val op = relOpScan(input, node.isPathWildcard)
             return rel(type, op)
         }
 
@@ -592,7 +690,15 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
          */
         override fun visitRelOpUnpivot(node: Rel.Op.Unpivot, ctx: Rel.Type?): Rel {
             val rex = node.rex.type(emptyList(), outer, Strategy.GLOBAL)
-            val op = relOpUnpivot(rex)
+            if (rex.type.code() == PType.JSON) {
+                // `.*` on a value of type JSON is the simplified accessor's wildcard step; an explicit `UNPIVOT` of
+                // one isn't specified by the JSON type RFC. Both are compile errors, not a result the RFC doesn't give.
+                // The unpivot keeps an error rex, as a path step does, so a listener that doesn't throw still gets this
+                // error at runtime in strict mode.
+                val err = errorRexAndReport(_listener, PErrors.featureNotSupported(if (node.isPathWildcard) JSON_PATH_STEP else JSON_UNPIVOT))
+                return rel(ctx!!.copyWithSchema(listOf(PType.dynamic(), PType.dynamic()).toCType()), relOpUnpivot(err, node.isPathWildcard))
+            }
+            val op = relOpUnpivot(guardPathWildcard(rex, node.isPathWildcard), node.isPathWildcard)
             val kType = PType.dynamic()
 
             // Check Root (Dynamic)
@@ -663,8 +769,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // otherwise expose them as named bindings, preserving the CTE name for consumers that keep the WITH clause).
             val elements = mutableListOf<Rel.Op.With.WithListElement>()
             node.elements.forEach { element ->
+                val boundary = Scope.Boundary()
                 val scope = if (rewriteWith) {
-                    Scope(schema = emptyList(), outer = outer, withElements = elements.toList())
+                    Scope(schema = emptyList(), outer = outer, withElements = elements.toList(), boundary = boundary)
                 } else {
                     Scope(
                         schema = elements.map { Rel.Binding(it.name, it.representation.type) },
@@ -673,7 +780,15 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                         isWith = true,
                     )
                 }
-                val representation = element.representation.type(TypeEnv(env, scope))
+                val typed = typeWithListElement(element, scope)
+                // An inlined recursive element is re-typed where it is referenced; see [inliningProblem]. A non-recursive
+                // element is not checked, to keep the behavior of plain WITH clauses.
+                val recursive = (typed.op as? Rex.Op.Select)?.rel?.op is Rel.Op.RecursiveUnion
+                val problem = if (rewriteWith && recursive) inliningProblem(typed, boundary) else null
+                val representation = when (problem) {
+                    null -> typed
+                    else -> errorRexAndReport(_listener, problem)
+                }
                 elements.add(element.copy(representation = representation))
             }
             val withElements = if (rewriteWith) {
@@ -696,6 +811,220 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             val input = RelTyper(newStack, Strategy.LOCAL).visitRel(node.input, node.input.type)
             val type = input.type
             return Rel(type, node.copy(elements = elements, input = input))
+        }
+
+        /**
+         * Returns the problem, if any, of inlining the typed [representation] of a WITH list element: the representation
+         * is re-typed where the element is referenced, where a resolved variable of an enclosing scope (an outer
+         * reference), or a lateral (correlated) join, of the representation does not refer to the same scope.
+         */
+        private fun inliningProblem(representation: Rex, boundary: Scope.Boundary): PError? = when {
+            representation.op is Rex.Op.Err -> null
+            boundary.outerReference -> PErrors.featureNotSupported("WITH list element referencing a variable of an enclosing query")
+            representation.containsCorrelate() -> PErrors.featureNotSupported("WITH list element containing a lateral (correlated) join")
+            else -> null
+        }
+
+        private fun PlanNode.containsCorrelate(): Boolean =
+            (this is Rel && op is Rel.Op.Correlate) || children.any { it.containsCorrelate() }
+
+        /**
+         * Types the representation of a WITH list element in [scope], then renames its columns per the column list.
+         */
+        private fun typeWithListElement(element: Rel.Op.With.WithListElement, scope: Scope): Rex {
+            val recursion = (element.representation.op as? Rex.Op.Select)?.rel?.op as? Rel.Op.RecursiveUnion
+            if (recursion == null) {
+                val representation = element.representation.type(TypeEnv(env, scope))
+                return when (element.representation.op) {
+                    // The element is invalid, and the problem has been reported.
+                    is Rex.Op.Err -> representation
+                    else -> renameColumns(representation, element)
+                }
+            }
+            return typeRecursiveElement(element, recursion, scope)
+        }
+
+        /**
+         * Types a recursive WITH list element, `seed UNION [ALL] recursive`.
+         *
+         * Every column has the type of the seed: the working table, and the recursive operand within which it is
+         * referenced, are typed once, with the seed type. The rows of the recursive operand are cast to the seed type,
+         * as specified for a recursively derived column (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 19.b.ii.2.C and
+         * General Rule 3.b), provided that the seed type is the common supertype of both types (or that the recursive
+         * type is dynamic). Otherwise, the query is reported as not supported, rather than casting a value to a
+         * narrower type (e.g. truncating a string), or widening the type of a column that is not recursively derived
+         * (Syntax Rule 19.b.ii.2.B); both would require the type of the working table to depend on the recursive
+         * operand. Therefore, an accepted query has the result specified by SQL:2023.
+         */
+        private fun typeRecursiveElement(element: Rel.Op.With.WithListElement, recursion: Rel.Op.RecursiveUnion, scope: Scope): Rex {
+            val seed = recursion.seed.type(scope.outer + listOf(scope))
+            val seedRow = seed.type.schema.single().type
+            val columns = element.columns
+            val seedProblem = if (columns != null) columnProblem(element, seedRow) else null
+            if (columns == null || seedProblem != null) {
+                // The columns cannot be renamed, nor cast. The problem has been reported, except for this one.
+                seedProblem?.let { _listener.report(it) }
+                val recursive = typeRecursiveOperand(element, recursion, scope, seedRow)
+                validateWorkingTableReferences(element, recursive)
+                return recursiveUnion(recursion, seed, recursive, seedRow)
+            }
+            val types = seedRow.fields.map { it.type }
+            val rowType = rowOf(columns, types)
+            val recursive = typeRecursiveOperand(element, recursion, scope, rowType)
+            validateWorkingTableReferences(element, recursive)
+            val renamedSeed = renameColumns(seed, columns, types)
+            val recursiveRow = recursive.type.schema.single().type
+            val recursiveProblem = columnProblem(element, recursiveRow)
+            if (recursiveProblem != null) {
+                // The recursive rows cannot be renamed, nor cast.
+                _listener.report(recursiveProblem)
+                return recursiveUnion(recursion, renamedSeed, recursive, rowType)
+            }
+            recursiveRow.fields.forEachIndexed { i, field ->
+                if (!coercible(field.type, types[i])) {
+                    val problem = PErrors.featureNotSupported(
+                        "recursive operand column '${columns[i]}' of type ${field.type}, which is not the type of the " +
+                            "non-recursive operand (${types[i]}) or narrower; cast the non-recursive operand column to the wider type"
+                    )
+                    return errorRexAndReport(_listener, problem)
+                }
+            }
+            return recursiveUnion(recursion, renamedSeed, renameColumns(recursive, columns, types), rowType)
+        }
+
+        /**
+         * Returns true if the values of type [operand] are cast to [target]: if [target] is the common supertype of both,
+         * the cast does not lose information. If [operand] is dynamic, the values are cast at evaluation, which may round
+         * (e.g. 2.5 to an INTEGER) or fail (e.g. a value out of the range of the target type: an error in STRICT mode,
+         * and MISSING in PERMISSIVE mode).
+         */
+        private fun coercible(operand: CompilerType, target: CompilerType): Boolean = when {
+            operand == target || target.code() == PType.DYNAMIC || operand.code() == PType.DYNAMIC -> true
+            else -> getCommonSuperType(target, operand)?.let { it == target } ?: false
+        }
+
+        /**
+         * Types the recursive operand of [recursion], where the element name refers to a working table of [rowType].
+         */
+        private fun typeRecursiveOperand(element: Rel.Op.With.WithListElement, recursion: Rel.Op.RecursiveUnion, scope: Scope, rowType: CompilerType): Rel {
+            val workingTable = rex(CompilerType(PType.bag(rowType)), rexOpWorkingTable(recursion.id, recursion.name))
+            val self = relOpWithWithListElement(element.name, workingTable, null)
+            val recursiveScope = scope.copy(withElements = scope.withElements + self)
+            return recursion.recursive.type(scope.outer + listOf(recursiveScope))
+        }
+
+        private fun rowOf(columns: List<String>, types: List<CompilerType>): CompilerType =
+            CompilerType(PType.row(columns.zip(types).map { (column, type) -> CompilerType.PTypeField(column, type) }))
+
+        private fun recursiveUnion(recursion: Rel.Op.RecursiveUnion, seed: Rel, recursive: Rel, rowType: CompilerType): Rex {
+            val type = Rel.Type(listOf(Rel.Binding("_0", rowType)), props = emptySet())
+            val rel = rel(type, recursion.copy(seed = seed, recursive = recursive))
+            val constructor = rex(rowType, rexOpVarLocal(0, 0))
+            return rex(CompilerType(PType.bag(rowType)), rexOpSelect(constructor, rel))
+        }
+
+        /**
+         * Validates the resolved references to the working table in the (typed) recursive operand. This complements the
+         * syntactic checks of [RecursiveWith], which only consider FROM sources, as an element name may also be
+         * referenced elsewhere, e.g. `x IS NULL`.
+         *
+         * The recursive operand must reference the working table at most once (linear recursion; SQL:2023 Part 2,
+         * Subclause 7.17, Syntax Rules 3.j.ix.2 and 3.j.x).
+         */
+        private fun validateWorkingTableReferences(element: Rel.Op.With.WithListElement, recursive: Rel) {
+            if (countWorkingTables(recursive) > 1) {
+                val problem = "the recursive reference must appear at most once in a recursive operand (linear recursion)"
+                _listener.report(PErrors.invalidRecursiveQuery(element.name, problem))
+            }
+        }
+
+        private fun countWorkingTables(node: PlanNode): Int = when {
+            node is Rex && node.op is Rex.Op.WorkingTable -> 1
+            else -> node.children.sumOf { countWorkingTables(it) }
+        }
+
+        /**
+         * Renames the columns of a typed WITH list element representation (a collection of rows) per its column list.
+         */
+        private fun renameColumns(rex: Rex, element: Rel.Op.With.WithListElement): Rex {
+            if (element.columns == null) {
+                return rex
+            }
+            val input = rel(Rel.Type(listOf(Rel.Binding("_0", getElementTypeForFromSource(rex.type))), props = emptySet()), relOpScan(rex, isPathWildcard = false))
+            val renamed = renameColumns(input, element)
+            val rowType = renamed.type.schema.single().type
+            val constructor = rex(rowType, rexOpVarLocal(0, 0))
+            return rex(CompilerType(PType.bag(rowType)), rexOpSelect(constructor, renamed))
+        }
+
+        /**
+         * Renames the columns of the rows produced by [input] (a relation with a single binding) per the column list of
+         * [element], i.e. the i-th column of each row is renamed to the i-th column name.
+         *
+         * This requires the columns to be statically known, i.e. the rows must be of type ROW.
+         */
+        private fun renameColumns(input: Rel, element: Rel.Op.With.WithListElement): Rel {
+            val columns = element.columns ?: return input
+            val rowType = input.type.schema.single().type
+            val problem = columnProblem(element, rowType)
+            if (problem != null) {
+                _listener.report(problem)
+                return input
+            }
+            return renameColumns(input, columns, rowType.fields.map { it.type })
+        }
+
+        /**
+         * Returns the problem, if any, of renaming the columns of rows of [rowType] per the column list of [element]
+         * (SQL:2023 Part 2, Subclause 7.17, Syntax Rule 3.d.ii). Duplicate names in the column list are reported by
+         * RelConverter. Renaming requires statically known columns, with distinct names.
+         */
+        private fun columnProblem(element: Rel.Op.With.WithListElement, rowType: CompilerType): PError? {
+            val columns = element.columns ?: return null
+            return when {
+                rowType.code() != PType.ROW ->
+                    PErrors.featureNotSupported("WITH column list for a query whose columns are not statically known ($rowType)")
+                rowType.fields.size != columns.size ->
+                    PErrors.invalidRecursiveQuery(element.name, "the column list has ${columns.size} column(s), but the query produces ${rowType.fields.size}")
+                rowType.fields.map { it.name }.toSet().size != columns.size ->
+                    PErrors.featureNotSupported("WITH column list for a query producing duplicate column names")
+                else -> null
+            }
+        }
+
+        /**
+         * Renames the i-th column of the rows produced by [input] (a relation with a single binding of type ROW) to
+         * the i-th of [columns], and casts it to the i-th of [types] (SQL:2023 Part 2, Subclause 7.17, General Rule 3.b).
+         */
+        private fun renameColumns(input: Rel, columns: List<String>, types: List<CompilerType>): Rel {
+            val rowType = input.type.schema.single().type
+            val row = rex(rowType, rexOpVarLocal(0, 0))
+            val fields = rowType.fields.toList().mapIndexed { i, field ->
+                val key = rex(CompilerType(PType.string()), rexOpLit(Datum.string(columns[i])))
+                val path = rex(field.type, rexOpPathKey(row, rex(CompilerType(PType.string()), rexOpLit(Datum.string(field.name)))))
+                rexOpStructField(key, cast(path, types[i]))
+            }
+            val newRowType = rowOf(columns, types)
+            val projection = rex(newRowType, rexOpStruct(fields))
+            val type = Rel.Type(listOf(Rel.Binding("_0", newRowType)), props = emptySet())
+            return rel(type, relOpProject(input, listOf(projection)))
+        }
+
+        private fun cast(rex: Rex, target: CompilerType): Rex {
+            if (rex.type == target || target.code() == PType.DYNAMIC) {
+                return rex
+            }
+            // Unreachable: the declared types are only those the rows can be cast to (see [coercible]).
+            val cast = env.resolveCast(rex, target) ?: error("Cannot cast the column of type ${rex.type} to the column type $target")
+            return rex(target, cast)
+        }
+
+        override fun visitRelOpRecursiveUnion(node: Rel.Op.RecursiveUnion, ctx: Rel.Type?): Rel {
+            // The (re-)typing of an already typed recursive union, e.g. when a WITH list element is inlined.
+            // The working table type has been determined when typing the WITH clause, see [typeWithListElement].
+            val seed = visitRel(node.seed, node.seed.type)
+            val recursive = visitRel(node.recursive, node.recursive.type)
+            return rel(ctx!!, node.copy(seed = seed, recursive = recursive))
         }
 
         override fun visitRelOpExcept(node: Rel.Op.Except, ctx: Rel.Type?): Rel {
@@ -845,7 +1174,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
                 }
                 is Rel.Op.Scan -> {
                     val newRexScan = coerceRex(op.rex, targetTypes.getOrNull(0))
-                    val scanOp = relOpScan(newRexScan)
+                    val scanOp = relOpScan(newRexScan, op.isPathWildcard)
                     val schema = listOf(
                         Rel.Binding(rel.type.schema.getOrNull(0)?.name ?: "_$0", newRexScan.type)
                     )
@@ -1273,12 +1602,17 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
 
         override fun visitRexOpVarGlobal(node: Rex.Op.Var.Global, ctx: CompilerType?): Rex = rex(node.ref.type, node)
 
+        // The working table type is assigned when typing the WITH clause, see [RelTyper.typeWithListElement].
+        override fun visitRexOpWorkingTable(node: Rex.Op.WorkingTable, ctx: CompilerType?): Rex = rex(ctx!!, node)
+
         /**
          * TODO: Create a function signature for the Rex.Op.Path.Index to get automatic coercions.
          */
         override fun visitRexOpPathIndex(node: Rex.Op.Path.Index, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
             val key = visitRex(node.key, node.key.type)
+
+            if (root.type.code() == PType.JSON) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
 
             // If the root is DYNAMIC, we can't know at compile time whether it's a MAP or ARRAY; defer to runtime.
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -1323,6 +1657,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
         override fun visitRexOpPathKey(node: Rex.Op.Path.Key, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
             val key = visitRex(node.key, node.key.type)
+
+            if (root.type.code() == PType.JSON) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
 
             // If the root is DYNAMIC, we can't know at compile time whether it's a MAP or STRUCT; defer to runtime.
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -1376,6 +1712,8 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
 
         override fun visitRexOpPathSymbol(node: Rex.Op.Path.Symbol, ctx: CompilerType?): Rex {
             val root = visitRex(node.root, node.root.type)
+
+            if (root.type.code() == PType.JSON) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_PATH_STEP))
 
             // Check if Root is DYNAMIC
             if (root.type.code() == PType.DYNAMIC || root.type.code() == PType.VARIANT) {
@@ -1439,15 +1777,16 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // Type the arguments
             val args = node.args.map { visitRex(it, null) }
             val argTypes = args.map { it.type }
+            if (isOmitQuotesOfJson(node.identifier, args)) {
+                // §6.35 SR 3: OMIT QUOTES needs a string result, and without RETURNING a JSON input gives JSON (SR 1).
+                return errorRexAndReport(_listener, PErrors.typeUnexpected(null, argTypes[0], JSON_TEXT_TYPES, Severity.ERROR()))
+            }
             return when (val resolution = env.resolveFn(node.identifier, args)) {
                 is ScalarRoutineResolution.Success -> visitRex(resolution.rex, null)
-                ScalarRoutineResolution.NotFound -> errorRexAndReport(
-                    _listener,
-                    PErrors.functionNotFound(null, node.identifier, argTypes),
-                )
+                ScalarRoutineResolution.NotFound -> errorRexAndReport(_listener, notFound(node.identifier, argTypes))
                 is ScalarRoutineResolution.TypeMismatch -> errorRexAndReport(
                     _listener,
-                    PErrors.functionTypeMismatch(null, node.identifier, argTypes, resolution.candidates),
+                    typeMismatch(node.identifier, argTypes, resolution.candidates),
                 )
                 is ScalarRoutineResolution.Ambiguous -> errorRexAndReport(
                     _listener,
@@ -1819,6 +2158,7 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
 
         override fun visitRexOpTupleUnion(node: Rex.Op.TupleUnion, ctx: CompilerType?): Rex {
             val args = node.args.map { visitRex(it, ctx) }
+            if (args.any { isSelectStarOfJson(it) }) return errorRexAndReport(_listener, PErrors.featureNotSupported(JSON_SELECT_STAR))
             val result = Rex.Op.TupleUnion(args)
 
             // Replace Generated Tuple Union if Schema Present
@@ -1872,6 +2212,23 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             }
             // Create struct
             return Rex(type.toCType(), Rex.Op.Struct(fields))
+        }
+
+        /**
+         * True for the argument a `SELECT x.*` item is normalized into, `CASE WHEN x IS STRUCT THEN x ELSE {'_1': x} END`
+         * (see `NormalizeSelect`), when `x` is typed JSON. The JSON type RFC leaves `.*` on a value of type JSON open,
+         * so it is FEATURE_NOT_SUPPORTED rather than PartiQL's `{'_1': x}` for a value that isn't a tuple. A value of
+         * type JSON whose type is only known at runtime still gets `{'_1': x}`
+         * (https://github.com/partiql/partiql-lang-kotlin/issues/2053).
+         */
+        private fun isSelectStarOfJson(node: Rex): Boolean {
+            val case = node.op as? Rex.Op.Case ?: return false
+            val condition = case.branches.singleOrNull()?.condition?.op as? Rex.Op.Call.Static ?: return false
+            if (!condition.fn.signature.name.equals(FunctionUtils.OP_IS_STRUCT, ignoreCase = true)) return false
+            // IS STRUCT takes DYNAMIC, so its argument is an implicit cast of `x`.
+            val arg = condition.args.singleOrNull() ?: return false
+            val operand = (arg.op as? Rex.Op.Cast.Resolved)?.arg ?: arg
+            return operand.type.code() == PType.JSON
         }
 
         private fun replaceGeneratedTupleUnionArg(node: Rex): Rex? {
@@ -2037,6 +2394,9 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
     private fun getElementTypeForFromSource(fromSourceType: CompilerType): CompilerType = when (fromSourceType.code()) {
         PType.DYNAMIC -> CompilerType(PType.dynamic())
         PType.BAG, PType.ARRAY -> fromSourceType.typeParameter
+        // Each element of an SQL/JSON array is a value of type JSON, and a JSON value that isn't an array is its own
+        // single row, so both are JSON (JSON type RFC, "FROM: iterating an SQL/JSON array").
+        PType.JSON -> fromSourceType
         // TODO: Should we emit a warning?
         else -> fromSourceType
     }

@@ -51,6 +51,14 @@ internal object PErrors {
     }
 
     /**
+     * @param reason see [PError.INVALID_JSON_PATH]
+     * @return an error representing [PError.INVALID_JSON_PATH], with no offset
+     */
+    internal fun invalidJsonPath(reason: String): PError {
+        return PError(PError.INVALID_JSON_PATH, Severity.ERROR(), PErrorKind.SEMANTIC(), null, mapOf("REASON" to reason))
+    }
+
+    /**
      * @param location see [PError.location]
      * @param fnId see [PError.FUNCTION_NOT_FOUND]
      * @param argTypes see [PError.FUNCTION_NOT_FOUND]
@@ -195,11 +203,12 @@ internal object PErrors {
     internal fun typeUnexpected(
         location: SourceLocation?,
         actualType: PType?,
-        expectedTypes: List<PType?>?
+        expectedTypes: List<PType?>?,
+        severity: Severity = Severity.WARNING(),
     ): PError {
         return PError(
             PError.TYPE_UNEXPECTED,
-            Severity.WARNING(),
+            severity,
             PErrorKind.SEMANTIC(),
             location,
             mapOf("ACTUAL_TYPE" to actualType, "EXPECTED_TYPES" to expectedTypes)
@@ -372,6 +381,20 @@ internal object PErrors {
             PErrorKind.SEMANTIC(),
             location,
             mapOf("WINDOW_NAME" to windowName, "REASON" to reason),
+        )
+    }
+
+    internal fun invalidRecursiveQuery(
+        name: String,
+        message: String,
+        location: SourceLocation? = null
+    ): PError {
+        return PError(
+            PError.INVALID_RECURSIVE_QUERY,
+            Severity.ERROR(),
+            PErrorKind.SEMANTIC(),
+            location,
+            mapOf("NAME" to name, "MESSAGE" to message)
         )
     }
 

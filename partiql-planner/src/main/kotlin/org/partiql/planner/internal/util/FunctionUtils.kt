@@ -24,6 +24,25 @@ internal object FunctionUtils {
     val OP_AND: String = hide("and")
     val OP_OR: String = hide("or")
     val OP_POSITION: String = hide("position")
+    val OP_JSON: String = hide("json")
+    val OP_JSON_UNIQUE_KEYS: String = hide("json_unique_keys")
+
+    /** Wraps the root of a `[*]` or `.*` step whose type is only known at runtime, to reject a value of type JSON. */
+    val OP_PATH_WILDCARD_CHECK: String = hide("path_wildcard_check")
+
+    /** The hidden functions that `JSON(...)` lowers to. */
+    val JSON_PARSE_FUNCTIONS: Set<String> = setOf(OP_JSON, OP_JSON_UNIQUE_KEYS)
+
+    // The hidden functions that JSON_VALUE, JSON_QUERY and JSON_EXISTS lower to, and the path check the planner calls.
+    val OP_JSON_VALUE: String = hide("json_value")
+    val OP_JSON_QUERY: String = hide("json_query")
+    val OP_JSON_QUERY_RETURNING: String = hide("json_query_returning")
+    val OP_JSON_EXISTS: String = hide("json_exists")
+    val OP_JSON_PATH_CHECK: String = hide("json_path_check")
+    val OP_JSON_VALUE_DEFAULT: String = hide("json_value_default")
+
+    /** The hidden functions that the JSON query operators lower to; each takes its input first. */
+    val JSON_QUERY_FUNCTIONS: Set<String> = setOf(OP_JSON_VALUE, OP_JSON_QUERY, OP_JSON_QUERY_RETURNING, OP_JSON_EXISTS)
     val OP_TRIM: String = hide("trim")
     val OP_TRIM_CHARS: String = hide("trim_chars")
     val OP_TRIM_LEADING: String = hide("trim_leading")

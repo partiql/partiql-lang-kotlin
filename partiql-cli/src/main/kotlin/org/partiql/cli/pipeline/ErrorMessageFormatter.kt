@@ -1,6 +1,7 @@
 package org.partiql.cli.pipeline
 
 import org.partiql.cli.ErrorCodeString
+import org.partiql.cli.format.SYSTEM_PREFIX_INTERNAL
 import org.partiql.spi.catalog.Identifier
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
@@ -11,8 +12,6 @@ import java.io.PrintWriter
 import java.io.Writer
 
 object ErrorMessageFormatter {
-    private const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"
-
     private val errorCodeStringValues = ErrorCodeString.entries.toTypedArray()
     fun message(error: PError): String {
         val errorCode = errorCodeStringValues.find { it.code == error.code() }
@@ -45,6 +44,11 @@ object ErrorMessageFormatter {
             ErrorCodeString.MAP_KEY_TYPE_MISMATCH -> mapKeyTypeMismatch(error)
             ErrorCodeString.MAP_DUPLICATE_KEY -> mapDuplicateKey(error)
             ErrorCodeString.INVALID_WINDOW_FUNCTION -> invalidWindowFunction(error)
+            ErrorCodeString.INVALID_JSON_TEXT -> invalidJsonText(error)
+            ErrorCodeString.JSON_LIMIT_EXCEEDED -> jsonLimitExceeded(error)
+            ErrorCodeString.JSON_DUPLICATE_KEY -> jsonDuplicateKey(error)
+            ErrorCodeString.INVALID_JSON_PATH -> invalidJsonPath(error)
+            ErrorCodeString.INVALID_RECURSIVE_QUERY -> invalidRecursiveQuery(error)
             ErrorCodeString.ALL -> "INTERNAL ERROR: This should never have occurred."
             null -> "Unrecognized error code received: ${error.code()}"
         }
@@ -182,12 +186,78 @@ object ErrorMessageFormatter {
     }
 
     /**
+     * @see PError.INVALID_JSON_TEXT
+     */
+    private fun invalidJsonText(error: PError): String {
+        val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
+        val reason = error.getOrNull("REASON", String::class.java)
+        val offsetStr = prepare(offset?.toString(), " at offset ")
+        val reasonStr = prepare(reason, ": ")
+        return "Invalid JSON text$offsetStr$reasonStr."
+    }
+
+    /**
+     * @see PError.JSON_LIMIT_EXCEEDED
+     */
+    private fun jsonLimitExceeded(error: PError): String {
+        val limit = error.getOrNull("LIMIT", String::class.java) ?: "size"
+        val max = error.getOrNull("MAX", java.lang.Long::class.java)
+        val maxStr = prepare(max?.toString(), " of ")
+        // The name of a limit of an SQL/JSON path starts with "path", such as "path nesting".
+        if (limit.startsWith(PATH_LIMIT_PREFIX)) {
+            return "The SQL/JSON path exceeds the ${limit.removePrefix(PATH_LIMIT_PREFIX)} limit$maxStr."
+        }
+        return "JSON text exceeds the $limit limit$maxStr."
+    }
+
+    private const val PATH_LIMIT_PREFIX = "path "
+
+    /**
+     * @see PError.INVALID_JSON_PATH
+     */
+    private fun invalidJsonPath(error: PError): String {
+        val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
+        val reason = error.getOrNull("REASON", String::class.java)
+        // OFFSET counts from 0; a person counts characters from 1.
+        val offsetStr = prepare(offset?.let { (it.toLong() + 1).toString() }, " at character ", " of the path")
+        val reasonStr = prepare(reason, ": ")
+        return "Invalid SQL/JSON path$offsetStr$reasonStr."
+    }
+
+    /**
+     * @see PError.JSON_DUPLICATE_KEY
+     */
+    private fun jsonDuplicateKey(error: PError): String {
+        val offset = error.getOrNull("OFFSET", java.lang.Long::class.java)
+        val offsetStr = prepare(offset?.toString(), " at offset ")
+        return "JSON text repeats a key$offsetStr, which WITH UNIQUE KEYS does not allow."
+    }
+
+    /**
+     * @see PError.INVALID_RECURSIVE_QUERY
+     */
+    private fun invalidRecursiveQuery(error: PError): String {
+        val name = error.getOrNull("NAME", String::class.java)
+        val message = error.getOrNull("MESSAGE", String::class.java)
+        val nameStr = prepare(name, " ")
+        val messageStr = prepare(message, ": ")
+        return "Invalid recursive query$nameStr$messageStr."
+    }
+
+    /**
      * @see PError.NOT_IMPLEMENTED
      */
     private fun notImplemented(error: PError): String {
         val feature = error.getOrNull("FEATURE", String::class.java)
         val featureStr = prepare(feature, " ")
         return "Not implemented.$featureStr"
+    }
+
+    // A list of accepted types holds a string or binary type at its default length, which isn't a limit, so the
+    // message shows only the type's name: CHAR, not CHAR(1).
+    private fun PType.withoutLength(): String = when (code()) {
+        PType.CHAR, PType.VARCHAR, PType.CLOB, PType.BLOB -> name()
+        else -> toString()
     }
 
     /**
@@ -198,9 +268,9 @@ object ErrorMessageFormatter {
         val actualType = error.getOrNull("ACTUAL_TYPE", PType::class.java)
         val expectedTypesStr = when (expectedTypes.isNullOrEmpty()) {
             true -> ""
-            false -> " Expected types: $expectedTypes."
+            false -> " Expected types: ${expectedTypes.map { it.withoutLength() }}."
         }
-        val actualTypeStr = prepare(actualType.toString(), " Received: ", ".")
+        val actualTypeStr = prepare(actualType?.toString(), " Received: ", ".")
         return "Type mismatch.$expectedTypesStr$actualTypeStr"
     }
 

@@ -251,6 +251,10 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
             return operators.variable(depth, offset, ctx)
         }
 
+        override fun visitRexOpWorkingTable(node: IRex.Op.WorkingTable, ctx: PType): Any {
+            return operators.workingTable(node.id, node.name, ctx)
+        }
+
         override fun visitRexOpLit(node: IRex.Op.Lit, ctx: PType): Any {
             return operators.lit(node.value)
         }
@@ -315,7 +319,8 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
         override fun visitRelOpWithWithListElement(node: Rel.Op.With.WithListElement, ctx: PType): WithListElement {
             return WithListElement(
                 node.name,
-                visitRex(node.representation, ctx)
+                visitRex(node.representation, ctx),
+                node.columns ?: emptyList(),
             )
         }
 
@@ -412,6 +417,13 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
             return operators.union(lhs, rhs, isAll)
         }
 
+        override fun visitRelOpRecursiveUnion(node: IRel.Op.RecursiveUnion, ctx: PType): Any {
+            val seed = visitRel(node.seed, ctx)
+            val recursive = visitRel(node.recursive, ctx)
+            val isAll = node.setq == SetQuantifier.ALL
+            return operators.recursiveUnion(node.id, node.name, seed, recursive, isAll)
+        }
+
         override fun visitRelOpExcept(node: IRel.Op.Except, ctx: PType): Any {
             val lhs = visitRel(node.lhs, ctx)
             val rhs = visitRel(node.rhs, ctx)
@@ -437,6 +449,7 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
         }
 
         override fun visitRelOpUnpivot(node: IRel.Op.Unpivot, ctx: PType): Any {
+            // isPathWildcard isn't in the public plan; see visitRelOpScan.
             val input = visitRex(node.rex, node.rex.type)
             return operators.unpivot(input)
         }
@@ -447,6 +460,8 @@ internal class PlanTransform(private val flags: Set<PlannerFlag>, private val us
         }
 
         override fun visitRelOpScan(node: IRel.Op.Scan, ctx: PType): Any {
+            // isPathWildcard isn't in the public plan: the typer has already rejected a `[*]` on a root typed JSON and
+            // wrapped a root typed DYNAMIC in the hidden path_wildcard_check (PlanTyper.guardPathWildcard).
             val input = visitRex(node.rex, node.rex.type)
             return operators.scan(input)
         }
