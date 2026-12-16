@@ -1,3 +1,17 @@
+/*
+ * Copyright Amazon.com, Inc. or its affiliates.  All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License").
+ *  You may not use this file except in compliance with the License.
+ * A copy of the License is located at:
+ *
+ *      http://aws.amazon.com/apache2.0/
+ *
+ *  or in the "license" file accompanying this file. This file is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific
+ *  language governing permissions and limitations under the License.
+ */
+
 package org.partiql.cli.format
 
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -100,6 +114,8 @@ class RoundTripTest {
             "SELECT a FROM T UNION SELECT a FROM U INTERSECT SELECT a FROM V",
             "(SELECT a FROM T UNION SELECT a FROM U) INTERSECT SELECT a FROM V",
             "SELECT a FROM T EXCEPT (SELECT a FROM U EXCEPT SELECT a FROM V)",
+            "SELECT a FROM T INTERSECT (SELECT a FROM U INTERSECT SELECT a FROM V)",
+            "SELECT a FROM T UNION (WITH w AS (SELECT a FROM U) SELECT a FROM w)",
             "WITH w AS (SELECT a FROM T) SELECT * FROM w",
         )
 
@@ -109,6 +125,8 @@ class RoundTripTest {
         private val precedence = listOf(
             "SELECT (a + b).c FROM T",
             "SELECT (a + b)[0] FROM T",
+            "SELECT (a + b).* FROM T",
+            "SELECT (a OR b).* FROM T",
             "SELECT (-a).c FROM T",
             "SELECT (a || b).c FROM T",
             "SELECT (NOT a).c FROM T",
@@ -179,6 +197,7 @@ class RoundTripTest {
             "VALUES ROW(1, 2)",
             "VALUES (1, 2), (3, 4)",
             "SELECT * FROM T WHERE (a, b) IN ((1, 2))",
+            "SELECT x FROM U WHERE x IN ROW($Q)",
             "SELECT * FROM (VALUES (1, 2), (3, 4)) AS t",
             "SELECT f((VALUES (1), (2)), 3) FROM T",
             "SELECT DATE_ADD(DAY, 1, d) FROM T",
