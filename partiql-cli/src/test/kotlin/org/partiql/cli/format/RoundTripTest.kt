@@ -106,16 +106,6 @@ class RoundTripTest {
             "SELECT VALUE $Q FROM T",
             "PIVOT $Q AT $Q FROM T",
             "SELECT * FROM T LET $Q AS x",
-            "SELECT a FROM T UNION SELECT a FROM U",
-            "SELECT a FROM T UNION (SELECT a FROM U UNION SELECT a FROM V)",
-            "SELECT a FROM T UNION SELECT a FROM U UNION SELECT a FROM V",
-            "(SELECT a FROM T LIMIT 1) UNION SELECT a FROM U",
-            "SELECT a FROM T UNION (SELECT a FROM U ORDER BY a)",
-            "SELECT a FROM T UNION SELECT a FROM U INTERSECT SELECT a FROM V",
-            "(SELECT a FROM T UNION SELECT a FROM U) INTERSECT SELECT a FROM V",
-            "SELECT a FROM T EXCEPT (SELECT a FROM U EXCEPT SELECT a FROM V)",
-            "SELECT a FROM T INTERSECT (SELECT a FROM U INTERSECT SELECT a FROM V)",
-            "SELECT a FROM T UNION (WITH w AS (SELECT a FROM U) SELECT a FROM w)",
             "WITH w AS (SELECT a FROM T) SELECT * FROM w",
         )
 
@@ -177,6 +167,9 @@ class RoundTripTest {
             "SELECT -(a + b) FROM T",
             "SELECT -(-a) FROM T",
             "SELECT -(-1) FROM T",
+            "SELECT ~~(-1) FROM T",
+            "SELECT ~~(-a) FROM T",
+            "SELECT ~~(a || b) FROM T",
             "SELECT 2 * -1 FROM T",
             "SELECT a - -1 FROM T",
             "SELECT (a = b) || c FROM T",
@@ -185,6 +178,22 @@ class RoundTripTest {
             "SELECT ((a, b) OVERLAPS (c, d)).x FROM T",
             "SELECT ((a, b) OVERLAPS (c, d)) = e FROM T",
             "SELECT (a, b) OVERLAPS (c, d) AND e FROM T",
+        )
+
+        /**
+         * Nested set operations and set-operation operands with clauses of their own.
+         */
+        private val setOperations = listOf(
+            "SELECT a FROM T UNION SELECT a FROM U",
+            "SELECT a FROM T UNION (SELECT a FROM U UNION SELECT a FROM V)",
+            "SELECT a FROM T UNION SELECT a FROM U UNION SELECT a FROM V",
+            "(SELECT a FROM T LIMIT 1) UNION SELECT a FROM U",
+            "SELECT a FROM T UNION (SELECT a FROM U ORDER BY a)",
+            "SELECT a FROM T UNION SELECT a FROM U INTERSECT SELECT a FROM V",
+            "(SELECT a FROM T UNION SELECT a FROM U) INTERSECT SELECT a FROM V",
+            "SELECT a FROM T EXCEPT (SELECT a FROM U EXCEPT SELECT a FROM V)",
+            "SELECT a FROM T INTERSECT (SELECT a FROM U INTERSECT SELECT a FROM V)",
+            "SELECT a FROM T UNION (WITH w AS (SELECT a FROM U) SELECT a FROM w)",
         )
 
         /**
@@ -208,6 +217,6 @@ class RoundTripTest {
         )
 
         @JvmStatic
-        fun queries(): List<String> = subqueries + precedence + forms
+        fun queries(): List<String> = subqueries + precedence + setOperations + forms
     }
 }
