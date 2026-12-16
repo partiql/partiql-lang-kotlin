@@ -80,6 +80,7 @@ internal fun AstNode.pretty(width: Int = 80): String {
 // AST-to-Doc Visitor
 // ============================================================================================
 
+@Suppress("DEPRECATION") // SqlPrecedence is experimental.
 private class DocVisitor : AstVisitor<Doc, Unit>() {
 
     // --- A. Defaults ---
@@ -401,14 +402,14 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     override fun visitExprInCollection(node: ExprInCollection, ctx: Unit): Doc {
         val lhsDoc = operand(node.lhs, SqlPrecedence.PREDICATE)
         val notStr = if (node.isNot) " NOT IN " else " IN "
-        val rhsDoc = operand(node.rhs, SqlPrecedence.OTHER)
+        val rhsDoc = operand(node.rhs, SqlPrecedence.OTHER_BINARY)
         return lhsDoc cat text(notStr) cat rhsDoc
     }
 
     override fun visitExprLike(node: ExprLike, ctx: Unit): Doc {
         val valueDoc = operand(node.value, SqlPrecedence.PREDICATE)
         val kw = if (node.isNot) " NOT LIKE " else " LIKE "
-        val patternDoc = operand(node.pattern, SqlPrecedence.OTHER)
+        val patternDoc = operand(node.pattern, SqlPrecedence.OTHER_BINARY)
         val escape = node.escape
         return if (escape != null) {
             valueDoc cat text(kw) cat patternDoc cat text(" ESCAPE ") cat operand(escape)
@@ -420,17 +421,18 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     override fun visitExprBetween(node: ExprBetween, ctx: Unit): Doc {
         val valueDoc = operand(node.value, SqlPrecedence.PREDICATE)
         val kw = if (node.isNot) " NOT BETWEEN " else " BETWEEN "
-        val fromDoc = operand(node.from, SqlPrecedence.OTHER)
-        val toDoc = operand(node.to, SqlPrecedence.OTHER)
+        val fromDoc = operand(node.from, SqlPrecedence.OTHER_BINARY)
+        val toDoc = operand(node.to, SqlPrecedence.OTHER_BINARY)
         return group(
             valueDoc cat text(kw) cat fromDoc cat Doc.Line cat text("AND ") cat toDoc
         )
     }
 
     override fun visitExprMatch(node: ExprMatch, ctx: Unit): Doc {
-        val exprDoc = visit(node.expr, ctx)
+        // The grammar only accepts MATCH in parentheses: `( exprPrimary MATCH gpmlPatternList )`.
+        val exprDoc = operand(node.expr, SqlPrecedence.PRIMARY)
         val patternDoc = visit(node.pattern, ctx)
-        return group(exprDoc cat Doc.Line cat text("MATCH ") cat patternDoc)
+        return bracket("(", group(exprDoc cat Doc.Line cat text("MATCH ") cat patternDoc), ")")
     }
 
     override fun visitExprAnd(node: ExprAnd, ctx: Unit): Doc = visitBooleanExpr(node)
@@ -440,8 +442,9 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     // --- I. Set Operations ---
 
     private fun visitSetOp(setOp: QueryBody.SetOp): Doc {
-        val lhsDoc = visitExprAsDoc(setOp.lhs)
-        val rhsDoc = visitExprAsDoc(setOp.rhs)
+        val level = setOpLevel(setOp)
+        val lhsDoc = setOpOperand(setOp.lhs, level)
+        val rhsDoc = setOpOperand(setOp.rhs, level + 1)
         val op = buildString {
             if (setOp.isOuter) append("OUTER ")
             when (setOp.type.setOpType.code()) {
@@ -457,12 +460,22 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
         return group(lhsDoc cat Doc.Line cat text(op) cat Doc.Line cat rhsDoc)
     }
 
-    private fun visitExprAsDoc(expr: Expr): Doc {
-        return when (expr) {
-            is ExprQuerySet -> visitExprQuerySet(expr, Unit)
-            else -> visit(expr, Unit)
-        }
+    /**
+     * Prints an operand of a set operation. INTERSECT binds more tightly than UNION and EXCEPT, and all three are
+     * left-associative, so an operand is wrapped when its set operation is below [min]. An operand with its own
+     * WITH, ORDER BY, LIMIT or OFFSET is always wrapped.
+     */
+    private fun setOpOperand(expr: Expr, min: Int): Doc {
+        if (expr !is ExprQuerySet) return operand(expr, SqlPrecedence.PRIMARY)
+        val doc = visitExprQuerySet(expr, Unit)
+        val body = expr.body
+        val ownClauses = expr.with != null || expr.orderBy != null || expr.limit != null || expr.offset != null
+        val loose = body is QueryBody.SetOp && setOpLevel(body) < min
+        return if (ownClauses || loose) bracket("(", doc, ")") else doc
     }
+
+    private fun setOpLevel(setOp: QueryBody.SetOp): Int =
+        if (setOp.type.setOpType.code() == SetOpType.INTERSECT) 2 else 1
 
     // --- J. Other Clauses ---
 
@@ -550,4 +563,4 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
 /**
  * The prefix the parser adds to the name of a function that has no source form, such as DATE_ADD.
  */
-private const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"
+internal const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"

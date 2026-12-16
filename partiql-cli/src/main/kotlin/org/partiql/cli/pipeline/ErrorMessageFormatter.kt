@@ -1,6 +1,7 @@
 package org.partiql.cli.pipeline
 
 import org.partiql.cli.ErrorCodeString
+import org.partiql.cli.format.SYSTEM_PREFIX_INTERNAL
 import org.partiql.spi.catalog.Identifier
 import org.partiql.spi.errors.PError
 import org.partiql.spi.errors.PErrorKind
@@ -11,8 +12,6 @@ import java.io.PrintWriter
 import java.io.Writer
 
 object ErrorMessageFormatter {
-    private const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"
-
     private val errorCodeStringValues = ErrorCodeString.entries.toTypedArray()
     fun message(error: PError): String {
         val errorCode = errorCodeStringValues.find { it.code == error.code() }
