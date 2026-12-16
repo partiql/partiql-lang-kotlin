@@ -1,0 +1,5 @@
+kind: Fixed
+body: 'Fixed double rounding in `Datum.decimal(BigDecimal, int, int)` and `Datum.numeric(BigDecimal, int, int)`: `1.449` as `DECIMAL(3, 1)` is now `1.4` instead of `1.5`.'
+time: 2026-11-30T10:37:47.000000-08:00
+custom:
+    Author: AugustineFu

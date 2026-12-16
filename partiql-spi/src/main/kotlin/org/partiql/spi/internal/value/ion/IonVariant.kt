@@ -19,6 +19,7 @@ import com.amazon.ionelement.api.ElementType.SYMBOL
 import com.amazon.ionelement.api.ElementType.TIMESTAMP
 import com.amazon.ionelement.api.IntElementSize
 import org.partiql.spi.types.PType
+import org.partiql.spi.utils.NumberUtils
 import org.partiql.spi.value.Datum
 import org.partiql.spi.value.Field
 import java.io.ByteArrayOutputStream
@@ -85,14 +86,14 @@ internal class IonVariant(private var value: AnyElement) : Datum {
                     }
                     IntElementSize.BIG_INTEGER -> {
                         val dec = value.bigIntegerValue.toBigDecimal()
-                        Datum.decimal(dec, dec.precision(), 0)
+                        NumberUtils.toDecimalDatum(dec)
                     }
                 }
             }
             FLOAT -> Datum.doublePrecision(value.doubleValue)
             DECIMAL -> {
                 val decimal = value.decimalValue.bigDecimalValue()
-                Datum.decimal(decimal, decimal.precision(), decimal.scale())
+                NumberUtils.toDecimalDatum(decimal)
             }
             LIST -> Datum.array(value.listValues.map { IonVariant(it) })
             SEXP -> Datum.array(value.sexpValues.map { IonVariant(it) })

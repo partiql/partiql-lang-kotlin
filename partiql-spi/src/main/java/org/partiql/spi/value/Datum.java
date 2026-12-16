@@ -12,7 +12,6 @@ import org.partiql.spi.types.PType;
 import org.partiql.spi.types.PTypeField;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
 import java.math.RoundingMode;
 import java.nio.charset.Charset;
 import java.time.*;
@@ -659,9 +658,13 @@ public interface Datum extends Iterable<Datum> {
 
     /**
      * @param value the backing value
-     * @return a value of type {@link PType#DECIMAL} with the default precision/scale
-     * @throws PRuntimeException with {@link org.partiql.spi.errors.PError#NUMERIC_VALUE_OUT_OF_RANGE} if the value could not fit into the requested precision/scale
+     * @return a value of type {@link PType#DECIMAL} with the default precision/scale (38, 0)
+     * @throws PRuntimeException with {@link org.partiql.spi.errors.PError#NUMERIC_VALUE_OUT_OF_RANGE} if the value could not fit into the default precision/scale
+     * @deprecated this factory attaches a fixed DECIMAL(38, 0) type that need not match {@code value}'s own
+     *     precision/scale, which confuses consumers that rely on the reported type (e.g. computing a common super
+     *     type). Prefer {@link #decimal(BigDecimal, int, int)} with an explicit, correct precision/scale.
      */
+    @Deprecated
     @NotNull
     static Datum decimal(@NotNull BigDecimal value) throws PRuntimeException {
         return new DatumDecimal(value, PType.decimal(38, 0));
@@ -669,15 +672,16 @@ public interface Datum extends Iterable<Datum> {
 
     /**
      * @param value the backing value
-     * @param precision the precision to coerce the value to
-     * @param scale the scale to coerce the value to
+     * @param precision the precision of the DECIMAL type; must satisfy {@code precision >= 1} and {@code scale <= precision}
+     * @param scale the scale of the DECIMAL type; must satisfy {@code 0 <= scale <= precision}
      * @return a value of type {@link PType#DECIMAL} with the requested precision/scale
+     * @throws IllegalArgumentException if the requested precision/scale is not a well-formed DECIMAL type
      * @throws PRuntimeException with {@link org.partiql.spi.errors.PError#NUMERIC_VALUE_OUT_OF_RANGE} if the value could not fit into the requested precision/scale
      */
     @NotNull
     static Datum decimal(@NotNull BigDecimal value, int precision, int scale) throws PRuntimeException {
-        BigDecimal d = value.round(new MathContext(precision)).setScale(scale, RoundingMode.HALF_UP);
         PType type = PType.decimal(precision, scale);
+        BigDecimal d = value.setScale(scale, RoundingMode.HALF_UP);
         if (d.precision() > precision) {
             throw PErrors.numericValueOutOfRangeException(value.toString(), type);
         }
@@ -688,7 +692,11 @@ public interface Datum extends Iterable<Datum> {
      * @param value the backing value
      * @return a value of type {@link PType#NUMERIC} with the default precision/scale
      * @throws PRuntimeException with {@link org.partiql.spi.errors.PError#NUMERIC_VALUE_OUT_OF_RANGE} if the value could not fit into the default precision/scale
+     * @deprecated this factory attaches a fixed default NUMERIC type that need not match {@code value}'s own
+     *     precision/scale, which confuses consumers that rely on the reported type (e.g. computing a common super
+     *     type). Prefer {@link #numeric(BigDecimal, int, int)} with an explicit, correct precision/scale.
      */
+    @Deprecated
     @NotNull
     static Datum numeric(@NotNull BigDecimal value) throws PRuntimeException {
         return new DatumDecimal(value, PType.numeric());
@@ -696,15 +704,16 @@ public interface Datum extends Iterable<Datum> {
 
     /**
      * @param value the backing value
-     * @param precision the precision to coerce the value to
-     * @param scale the scale to coerce the value to
+     * @param precision the precision of the NUMERIC type; must satisfy {@code precision >= 1} and {@code scale <= precision}
+     * @param scale the scale of the NUMERIC type; must satisfy {@code 0 <= scale <= precision}
      * @return a value of type {@link PType#NUMERIC} with the requested precision/scale
+     * @throws IllegalArgumentException if the requested precision/scale is not a well-formed NUMERIC type
      * @throws PRuntimeException with {@link org.partiql.spi.errors.PError#NUMERIC_VALUE_OUT_OF_RANGE} if the value could not fit into the requested precision/scale
      */
     @NotNull
     static Datum numeric(@NotNull BigDecimal value, int precision, int scale) throws PRuntimeException {
-        BigDecimal d = value.round(new MathContext(precision)).setScale(scale, RoundingMode.HALF_UP);
         PType type = PType.numeric(precision, scale);
+        BigDecimal d = value.setScale(scale, RoundingMode.HALF_UP);
         if (d.precision() > precision) {
             throw PErrors.numericValueOutOfRangeException(value.toString(), type);
         }

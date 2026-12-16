@@ -175,7 +175,11 @@ class JsonAnnotationTest {
 
     @Test
     fun aDecimalWithANegativeScaleIsWrittenSoItReadsBack() {
-        val hundred = Datum.jsonScalar(Datum.decimal(java.math.BigDecimal("1E+2"), 1, -2))
+        // DECIMAL(p, s) requires 0 <= s <= p, and the 3-arg factory sets the value to that scale, so only the deprecated
+        // value-only factory keeps the BigDecimal's own negative scale.
+        @Suppress("DEPRECATION")
+        val hundred = Datum.jsonScalar(Datum.decimal(java.math.BigDecimal("1E+2")))
+        assertEquals(-2, hundred.jsonScalar.bigDecimal.scale())
         val reread = DatumIonReaderBuilder.standard().build(hundred.toIonElement()).read()
         assertEquals(0, reread.jsonScalar.bigDecimal.compareTo(java.math.BigDecimal(100)))
         assertEquals(0, reread.jsonScalar.bigDecimal.scale())
