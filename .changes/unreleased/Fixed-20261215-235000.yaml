@@ -1,5 +1,0 @@
-kind: Fixed
-body: Fixed `SqlDialect` and `partiql fmt` dropping parentheses, `ROW`, and `DATE_ADD`/`DATE_DIFF` names, so their output parses back to the same query ([#2066](https://github.com/partiql/partiql-lang-kotlin/issues/2066)).
-time: 2026-12-15T23:50:00Z
-custom:
-  Author: XuechunHHH

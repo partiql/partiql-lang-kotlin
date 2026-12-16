@@ -1,5 +1,0 @@
-kind: Added
-body: "**EXPERIMENTAL**: Added `SqlPrecedence`, the precedence levels of PartiQL expressions, for printers that need to know when to add parentheses."
-time: 2026-12-16T00:30:00Z
-custom:
-  Author: XuechunHHH
