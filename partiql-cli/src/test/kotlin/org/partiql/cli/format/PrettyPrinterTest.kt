@@ -17,7 +17,13 @@ package org.partiql.cli.format
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import org.partiql.ast.sql.SqlLayout
+import org.partiql.ast.sql.sql
 import org.partiql.parser.PartiQLParser
+import java.util.stream.Stream
 
 class PrettyPrinterTest {
 
@@ -26,6 +32,41 @@ class PrettyPrinterTest {
     private fun fmt(sql: String, width: Int = 80): String {
         val result = parser.parse(sql)
         return result.statements.joinToString(";\n\n") { it.pretty(width = width) }
+    }
+
+    @Test
+    fun unaryMinusOverNegativeLiteralDoesNotEmitLineComment() {
+        val parsed = parser.parse("- -1")
+        val printed = parsed.statements.single().pretty()
+        assertEquals("-(-1)", printed.trim())
+        assertTrue(!printed.contains("--"), "printed SQL must not contain a line comment")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unaryMinusRoundTripCases")
+    fun unaryMinusRoundTripsThroughSqlDialectAndPrettyPrinter(input: String, expectedPrinted: String) {
+        val original = parser.parse(input).statements.single()
+        val viaDialect = original.sql(SqlLayout.ONELINE)
+        val viaPretty = original.pretty().trim()
+        assertEquals(expectedPrinted, viaDialect)
+        assertEquals(expectedPrinted, viaPretty)
+        assertTrue(!viaDialect.contains("--"), "SqlDialect output must not contain a line comment: $viaDialect")
+        assertTrue(!viaPretty.contains("--"), "PrettyPrinter output must not contain a line comment: $viaPretty")
+
+        val reparsedDialect = parser.parse(viaDialect).statements.single()
+        val reparsedPretty = parser.parse(viaPretty).statements.single()
+        assertEquals(viaDialect, reparsedDialect.sql(SqlLayout.ONELINE))
+        assertEquals(viaPretty, reparsedPretty.pretty().trim())
+    }
+
+    companion object {
+        @JvmStatic
+        fun unaryMinusRoundTripCases(): Stream<Arguments> = Stream.of(
+            Arguments.of("- -1", "-(-1)"),
+            Arguments.of("- (-1)", "-(-1)"),
+            Arguments.of("- (-1)[0]", "-(-1)[0]"),
+            Arguments.of("- (-1).a", "-(-1).a"),
+        )
     }
 
     @Test

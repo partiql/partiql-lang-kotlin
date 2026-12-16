@@ -408,6 +408,50 @@ class SqlDialectTest {
                 )
             ),
             expect(
+                "-(-1)",
+                exprOperator(symbol = "-", lhs = null, rhs = exprLit(intNum(-1)))
+            ),
+            expect(
+                "-(-1.5)",
+                exprOperator(
+                    symbol = "-",
+                    lhs = null,
+                    rhs = exprLit(exactNum(BigDecimal.valueOf(-1.5)))
+                )
+            ),
+            expect(
+                "-(-1.0e0)",
+                exprOperator(symbol = "-", lhs = null, rhs = exprLit(approxNum("-1.0e0")))
+            ),
+            // Path/index rooted at a negative literal must not print as `--1[0]` / `--1.a`.
+            // Parenthesize the path root so unary minus stays a separate token and round-trips.
+            expect(
+                "-(-1)[0]",
+                exprOperator(
+                    symbol = "-",
+                    lhs = null,
+                    rhs = exprPath(
+                        root = exprLit(intNum(-1)),
+                        steps = listOf(exprPathStepElement(exprLit(intNum(0))))
+                    )
+                )
+            ),
+            expect(
+                "-(-1).a",
+                exprOperator(
+                    symbol = "-",
+                    lhs = null,
+                    rhs = exprPath(
+                        root = exprLit(intNum(-1)),
+                        steps = listOf(exprPathStepField(regular("a")))
+                    )
+                )
+            ),
+            expect(
+                "+(-1)",
+                exprOperator(symbol = "+", lhs = null, rhs = exprLit(intNum(-1)))
+            ),
+            expect(
                 "+(-(+NULL))",
                 exprOperator(
                     symbol = "+",
@@ -752,6 +796,20 @@ class SqlDialectTest {
                     steps = listOf(
                         exprPathStepElement(exprLit(string("y")))
                     )
+                )
+            ),
+            expect(
+                "(-1)[0]",
+                exprPath(
+                    root = exprLit(intNum(-1)),
+                    steps = listOf(exprPathStepElement(exprLit(intNum(0))))
+                )
+            ),
+            expect(
+                "(-1).a",
+                exprPath(
+                    root = exprLit(intNum(-1)),
+                    steps = listOf(exprPathStepField(regular("a")))
                 )
             ),
         )
