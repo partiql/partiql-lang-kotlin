@@ -4073,3 +4073,21 @@ public final class org/partiql/ast/sql/SqlLayout$Companion {
 	public final fun getSTANDARD ()Lorg/partiql/ast/sql/SqlLayout;
 }
 
+public final class org/partiql/ast/sql/SqlPrecedence {
+	public static final field ADDITIVE I
+	public static final field AND I
+	public static final field ANY I
+	public static final field BOOL_TEST I
+	public static final field INSTANCE Lorg/partiql/ast/sql/SqlPrecedence;
+	public static final field MULTIPLICATIVE I
+	public static final field NOT I
+	public static final field OR I
+	public static final field OTHER I
+	public static final field OTHER_UNARY I
+	public static final field PREDICATE I
+	public static final field PRIMARY I
+	public static final field SIGN I
+	public static final fun of (Lorg/partiql/ast/expr/Expr;)I
+	public static final fun rhsMin (Lorg/partiql/ast/expr/ExprOperator;)I
+}
+

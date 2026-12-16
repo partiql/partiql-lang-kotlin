@@ -18,6 +18,7 @@ import org.partiql.ast.Ast.exprVarRef
 import org.partiql.ast.AstNode
 import org.partiql.ast.AstVisitor
 import org.partiql.ast.DataType
+import org.partiql.ast.DatetimeField
 import org.partiql.ast.Exclude
 import org.partiql.ast.ExcludePath
 import org.partiql.ast.ExcludeStep
@@ -146,8 +147,8 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
      *
      * A query expression ([ExprQuerySet]) and a table value constructor ([ExprValues]) are always wrapped in
      * parentheses, because neither has a closing token of its own. When [operator] is true, an [ExprOperator] is
-     * wrapped too. An operand that needs more grouping because of operator precedence is wrapped before this function
-     * is called.
+     * wrapped too, even where precedence doesn't require it. An operand that binds less tightly than its position
+     * requires is wrapped by the caller, so this function never needs to add grouping for precedence.
      *
      * A subclass that overrides this function controls how these nodes print in every nested position.
      *
@@ -174,15 +175,16 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
     }
 
     /**
-     * Prints [node] as an operand whose grammar position requires a precedence of at least [min], and wraps it in
-     * parentheses when it binds less tightly. See [Precedence].
+     * Prints [node] as an operand whose grammar position requires a precedence of at least [min] (see
+     * [SqlPrecedence]). An operand that binds less tightly is wrapped here, whatever [visitExprWrapped] does, so a
+     * subclass that overrides [visitExprWrapped] can't drop grouping the grammar needs.
      */
     private fun visitOperand(node: Expr, tail: SqlBlock, min: Int, operator: Boolean = false): SqlBlock {
-        if (precedence(node) >= min || node is ExprQuerySet || node is ExprValues || (operator && node is ExprOperator)) {
+        if (node is ExprQuerySet || node is ExprValues || SqlPrecedence.of(node) >= min) {
             return visitExprWrapped(node, tail, operator)
         }
         var t = tail concat "("
-        t = visitExprWrapped(node, t)
+        t = visitExpr(node, t)
         return t concat ")"
     }
 
@@ -481,36 +483,34 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     override fun visitExprOperator(node: ExprOperator, tail: SqlBlock): SqlBlock {
         val lhs = node.lhs
-        val level = precedence(node)
+        val level = SqlPrecedence.of(node)
         return if (lhs != null) {
             var t = tail
             t = visitOperand(lhs, t, level, operator = true)
             t = t concat " ${node.symbol} "
-            t = visitOperand(node.rhs, t, level + 1, operator = true)
+            t = visitOperand(node.rhs, t, SqlPrecedence.rhsMin(node), operator = true)
             t
         } else {
             var t = tail
             t = t concat node.symbol
-            // A signed operand is wrapped, so `-(-1)` doesn't print as the comment `--1`.
-            val min = if (level == Precedence.SIGN) Precedence.PRIMARY else Precedence.ADDITIVE
-            t = visitOperand(node.rhs, t, min, operator = true)
+            t = visitOperand(node.rhs, t, SqlPrecedence.rhsMin(node), operator = true)
             return t
         }
     }
 
     override fun visitExprAnd(node: ExprAnd, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.lhs, t, Precedence.AND)
+        t = visitOperand(node.lhs, t, SqlPrecedence.AND)
         t = t concat " AND "
-        t = visitOperand(node.rhs, t, Precedence.NOT)
+        t = visitOperand(node.rhs, t, SqlPrecedence.NOT)
         return t
     }
 
     override fun visitExprOr(node: ExprOr, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.lhs, t, Precedence.OR)
+        t = visitOperand(node.lhs, t, SqlPrecedence.OR)
         t = t concat " OR "
-        t = visitOperand(node.rhs, t, Precedence.AND)
+        t = visitOperand(node.rhs, t, SqlPrecedence.AND)
         return t
     }
 
@@ -536,7 +536,7 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
         tail concat node.sessionAttribute.name()
 
     override fun visitExprPath(node: ExprPath, tail: SqlBlock): SqlBlock {
-        var t = visitOperand(node.root, tail, Precedence.PRIMARY)
+        var t = visitOperand(node.root, tail, SqlPrecedence.PRIMARY)
         t = t concat list(delimiter = null, start = null, end = null) { node.steps }
         return t
     }
@@ -588,8 +588,8 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
             t = t concat list { newArgs }
             return t
         }
-        // Special case -- the parser reads DATE_ADD(<field>, <lhs>, <rhs>) as a call of a hidden function named
-        // `\uFDEFdate_add_<field>` (DATE_DIFF likewise), whose name has no source form.
+        // Special case -- PartiQLParserDefault.visitDateFunction reads DATE_ADD(<field>, <lhs>, <rhs>) as a call of a
+        // hidden function named `\uFDEFdate_add_<field>` (DATE_DIFF likewise), whose name has no source form.
         val datetime = datetimeFunction(f)
         if (datetime != null && node.args.size == 2 && node.setq == null) {
             val (name, field) = datetime
@@ -646,9 +646,9 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     override fun visitExprLike(node: ExprLike, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.value, t, Precedence.PREDICATE)
+        t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " NOT LIKE " else " LIKE "
-        t = visitOperand(node.pattern, t, Precedence.OTHER)
+        t = visitOperand(node.pattern, t, SqlPrecedence.OTHER)
         val escape = node.escape
         if (escape != null) {
             t = t concat " ESCAPE "
@@ -659,39 +659,39 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     override fun visitExprBetween(node: ExprBetween, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.value, t, Precedence.PREDICATE)
+        t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " NOT BETWEEN " else " BETWEEN "
-        t = visitOperand(node.from, t, Precedence.OTHER)
+        t = visitOperand(node.from, t, SqlPrecedence.OTHER)
         t = t concat " AND "
-        t = visitOperand(node.to, t, Precedence.OTHER)
+        t = visitOperand(node.to, t, SqlPrecedence.OTHER)
         return t
     }
 
     override fun visitExprInCollection(node: ExprInCollection, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.lhs, t, Precedence.PREDICATE)
+        t = visitOperand(node.lhs, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " NOT IN " else " IN "
-        t = visitOperand(node.rhs, t, Precedence.OTHER)
+        t = visitOperand(node.rhs, t, SqlPrecedence.OTHER)
         return t
     }
 
     override fun visitExprNullPredicate(node: ExprNullPredicate, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.value, t, Precedence.PREDICATE)
+        t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " IS NOT NULL" else " IS NULL"
         return t
     }
 
     override fun visitExprMissingPredicate(node: ExprMissingPredicate, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.value, t, Precedence.PREDICATE)
+        t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " IS NOT MISSING" else " IS MISSING"
         return t
     }
 
     override fun visitExprBoolTest(node: ExprBoolTest, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.value, t, Precedence.BOOL_TEST)
+        t = visitOperand(node.value, t, SqlPrecedence.BOOL_TEST)
         t = t concat if (node.isNot) " IS NOT " else " IS "
         t = t concat when (node.truthValue.code()) {
             TruthValue.TRUE -> "TRUE"
@@ -704,7 +704,7 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     override fun visitExprIsType(node: ExprIsType, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.value, t, Precedence.PREDICATE)
+        t = visitOperand(node.value, t, SqlPrecedence.PREDICATE)
         t = t concat if (node.isNot) " IS NOT " else " IS "
         t = visitDataType(node.type, t)
         return t
@@ -935,9 +935,9 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     override fun visitExprOverlaps(node: ExprOverlaps, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitOperand(node.lhs, t, Precedence.PREDICATE)
+        t = visitOperand(node.lhs, t, SqlPrecedence.PREDICATE)
         t = t concat " OVERLAPS "
-        t = visitOperand(node.rhs, t, Precedence.OTHER)
+        t = visitOperand(node.rhs, t, SqlPrecedence.OTHER)
         return t
     }
 
@@ -1237,64 +1237,23 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
     }
 
     /**
-     * Returns the source name and datetime field of a parsed DATE_ADD or DATE_DIFF call, or null for any other call.
+     * Returns the source name and datetime field of a parsed DATE_ADD or DATE_DIFF call, or null for any other call,
+     * including one whose field isn't a datetime field.
      */
     private fun datetimeFunction(f: Identifier): Pair<String, String>? {
         if (f.hasQualifier() || !f.identifier.isRegular) return null
         val name = f.identifier.text
-        for (fn in listOf("DATE_ADD", "DATE_DIFF")) {
-            val prefix = "$HIDDEN_PREFIX${fn.lowercase()}_"
-            if (name.startsWith(prefix) && name.length > prefix.length) {
-                return fn to name.removePrefix(prefix).uppercase()
+        for ((prefix, fn) in DATETIME_FUNCTIONS) {
+            if (!name.startsWith(prefix)) continue
+            val field = name.removePrefix(prefix).uppercase()
+            return try {
+                DatetimeField.parse(field)
+                fn to field
+            } catch (e: IllegalArgumentException) {
+                null
             }
         }
         return null
-    }
-
-    /**
-     * Precedence levels of the expression grammar in PartiQLParser.g4, from loosest to tightest.
-     */
-    private object Precedence {
-        const val ANY = 0
-        const val OR = 1
-        const val AND = 2
-        const val NOT = 3
-        const val BOOL_TEST = 4
-        const val PREDICATE = 5
-        const val OTHER = 6
-        const val OTHER_UNARY = 7
-        const val ADDITIVE = 8
-        const val MULTIPLICATIVE = 9
-        const val SIGN = 10
-        const val PRIMARY = 11
-    }
-
-    private fun precedence(node: Expr): Int = when (node) {
-        is ExprOr -> Precedence.OR
-        is ExprAnd -> Precedence.AND
-        is ExprNot -> Precedence.NOT
-        is ExprBoolTest -> Precedence.BOOL_TEST
-        // The ESCAPE expression has no closing token, so LIKE ... ESCAPE is wrapped in any operand position.
-        is ExprLike -> if (node.escape != null) Precedence.ANY else Precedence.PREDICATE
-        is ExprBetween, is ExprInCollection, is ExprNullPredicate, is ExprMissingPredicate, is ExprIsType,
-        is ExprOverlaps -> Precedence.PREDICATE
-        is ExprOperator -> {
-            val unary = node.lhs == null
-            when (node.symbol) {
-                "=", "<>", "!=", "<", ">", "<=", ">=" -> Precedence.PREDICATE
-                "+", "-" -> if (unary) Precedence.SIGN else Precedence.ADDITIVE
-                "*", "/", "%" -> Precedence.MULTIPLICATIVE
-                else -> if (unary) Precedence.OTHER_UNARY else Precedence.OTHER
-            }
-        }
-        // The parser reads `-1` as a negative literal, which prints with its sign.
-        is ExprLit -> if (isNegativeNumber(node.lit)) Precedence.SIGN else Precedence.PRIMARY
-        else -> Precedence.PRIMARY
-    }
-
-    private fun isNegativeNumber(lit: Literal): Boolean = when (lit.code()) {
-        Literal.INT_NUM, Literal.EXACT_NUM, Literal.APPROX_NUM -> lit.numberValue().startsWith("-")
-        else -> false
     }
 
     private fun visitWindowFunctionTypeLeadOrLag(
@@ -1368,6 +1327,14 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 }
 
 /**
- * The prefix the parser adds to the name of a function that has no source form, such as DATE_ADD.
+ * The prefix PartiQLParserDefault adds to the name of a function that has no source form, such as DATE_ADD.
  */
-private const val HIDDEN_PREFIX: String = "\uFDEF"
+private const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"
+
+/**
+ * The hidden name prefix of each datetime function the parser reads into a call, and its source name.
+ */
+private val DATETIME_FUNCTIONS: Map<String, String> = mapOf(
+    "${SYSTEM_PREFIX_INTERNAL}date_add_" to "DATE_ADD",
+    "${SYSTEM_PREFIX_INTERNAL}date_diff_" to "DATE_DIFF",
+)

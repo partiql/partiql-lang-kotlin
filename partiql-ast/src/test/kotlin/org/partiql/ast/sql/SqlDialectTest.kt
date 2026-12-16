@@ -10,6 +10,7 @@ import com.amazon.ionelement.api.ionNull
 import com.amazon.ionelement.api.ionString
 import com.amazon.ionelement.api.ionSymbol
 import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
@@ -215,6 +216,24 @@ class SqlDialectTest {
     @MethodSource("precedenceCases")
     @Execution(ExecutionMode.CONCURRENT)
     fun testPrecedence(case: Case) = case.assert()
+
+    // A subclass whose visitExprWrapped never wraps operators still gets the grouping that precedence needs.
+    @Test
+    fun testPrecedenceWithoutOperatorWrapping() {
+        val dialect = object : SqlDialect() {
+            override fun visitExprWrapped(node: Expr, tail: SqlBlock, operator: Boolean): SqlBlock =
+                super.visitExprWrapped(node, tail, false)
+        }
+        val cases = listOf(
+            "(a + b) * c" to exprOperator("*", exprOperator("+", v("a"), v("b")), v("c")),
+            "a + b * c" to exprOperator("+", v("a"), exprOperator("*", v("b"), v("c"))),
+            "a - (b - c)" to exprOperator("-", v("a"), exprOperator("-", v("b"), v("c"))),
+            "-(-a)" to exprOperator("-", null, exprOperator("-", null, v("a"))),
+        )
+        for ((expected, node) in cases) {
+            Assertions.assertEquals(expected, node.sql(layout = SqlLayout.ONELINE, dialect = dialect))
+        }
+    }
 
     // SELECT-FROM-WHERE
 
@@ -5020,6 +5039,10 @@ class SqlDialectTest {
             expect("f((VALUES (1)), 2)", exprCall(Identifier.of(regular("f")), listOf(exprValues(listOf(exprRowValue(listOf(exprLit(intNum(1)))))), exprLit(intNum(2))), null)),
             expect("DATE_ADD(DAY, 1, d)", exprCall(Identifier.of(regular("\uFDEFdate_add_day")), listOf(exprLit(intNum(1)), v("d")), null)),
             expect("DATE_DIFF(YEAR, a, b)", exprCall(Identifier.of(regular("\uFDEFdate_diff_year")), listOf(v("a"), v("b")), null)),
+            expect("x = ((a, b) OVERLAPS (c, d))", exprOperator("=", v("x"), exprOverlaps(exprRowValue(listOf(v("a"), v("b"))), exprRowValue(listOf(v("c"), v("d")))))),
+            expect("(a, b) OVERLAPS (c, d) = e", exprOperator("=", exprOverlaps(exprRowValue(listOf(v("a"), v("b"))), exprRowValue(listOf(v("c"), v("d")))), v("e"))),
+            // A hidden name whose field isn't a datetime field prints as it is.
+            expect("\uFDEFdate_add_week(1, d)", exprCall(Identifier.of(regular("\uFDEFdate_add_week")), listOf(exprLit(intNum(1)), v("d")), null)),
             // Unchanged: these already bind tightly enough.
             expect("a AND b AND c", exprAnd(exprAnd(v("a"), v("b")), v("c"))),
             expect("a LIKE b = c", exprOperator("=", exprLike(v("a"), v("b"), null, false), v("c"))),

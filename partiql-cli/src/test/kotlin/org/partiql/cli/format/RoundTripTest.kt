@@ -1,26 +1,38 @@
-package org.partiql.parser.internal
+package org.partiql.cli.format
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.partiql.ast.Statement
 import org.partiql.ast.sql.sql
 import org.partiql.parser.PartiQLParser
 
 /**
- * Checks that [sql] prints text that parses back to the same AST: parse, print, parse again, and compare.
+ * Checks that both printers, [sql] and the `partiql fmt` formatter, print text that parses back to the same AST:
+ * parse, print, parse again, and compare.
  *
  * The printer writes COUNT(*) and the window aggregates in upper case, which changes the text of a regular identifier
  * but not its meaning, so those inputs are written in upper case here.
  */
-class SqlDialectRoundTripTest {
+class RoundTripTest {
 
     private val parser = PartiQLParser.standard()
 
     @ParameterizedTest
     @MethodSource("queries")
-    fun roundTrip(input: String) {
+    fun sqlDialect(input: String) = assertRoundTrip(input) { it.sql() }
+
+    @ParameterizedTest
+    @MethodSource("queries")
+    fun formatter(input: String) {
+        assertRoundTrip(input) { it.pretty() }
+        // A narrow width forces every line break.
+        assertRoundTrip(input) { it.pretty(width = 1) }
+    }
+
+    private fun assertRoundTrip(input: String, print: (Statement) -> String) {
         val ast = parser.parse(input).statements.single()
-        val printed = ast.sql()
+        val printed = print(ast)
         val reparsed = parser.parse(printed).statements.single()
         assertEquals(ast, reparsed, "`$input` printed as `$printed`, which parses to a different AST")
     }
@@ -145,6 +157,9 @@ class SqlDialectRoundTripTest {
             "SELECT (a = b) || c FROM T",
             "SELECT NOT (a = b) FROM T",
             "SELECT (a LIKE b) = c FROM T",
+            "SELECT ((a, b) OVERLAPS (c, d)).x FROM T",
+            "SELECT ((a, b) OVERLAPS (c, d)) = e FROM T",
+            "SELECT (a, b) OVERLAPS (c, d) AND e FROM T",
         )
 
         /**
