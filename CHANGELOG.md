@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For release notes for `0.x`, see [archive/CHANGELOG-0.x.md](./archive/CHANGELOG-0.x.md).
 
+## [1.11.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.11.0) - 2026-12-15
+
+### Added
+
+- **EXPERIMENTAL**: Added `SqlPrecedence`, the precedence levels of PartiQL expressions, for printers that need to know when to add parentheses.
+
+### Fixed
+
+- Fixed `SqlDialect` and `partiql fmt` dropping parentheses, `ROW`, and `DATE_ADD`/`DATE_DIFF` names, so their output parses back to the same query ([#2066](https://github.com/partiql/partiql-lang-kotlin/issues/2066)).
+
+### Contributors
+
+- Thank you to all who have contributed!
+- @XuechunHHH
+
 ## [1.10.0](https://github.com/partiql/partiql-lang-kotlin/releases/tag/v1.10.0) - 2026-12-09
 
 ### Added
