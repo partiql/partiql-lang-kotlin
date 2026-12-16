@@ -56,6 +56,7 @@ import org.partiql.ast.expr.ExprTrim
 import org.partiql.ast.expr.ExprValues
 import org.partiql.ast.expr.ExprVarRef
 import org.partiql.ast.expr.ExprVariant
+import org.partiql.ast.expr.ExprWindow
 import org.partiql.ast.expr.ExprWindowFunction
 
 /**
@@ -72,6 +73,7 @@ import org.partiql.ast.expr.ExprWindowFunction
  * @deprecated This feature is experimental and is subject to change.
  */
 @Deprecated("This feature is experimental and is subject to change.")
+@Suppress("DEPRECATION") // ExprWindow is deprecated but still printable by subclasses.
 public object SqlPrecedence {
 
     /** A position that takes any expression, such as a function argument. */
@@ -106,8 +108,9 @@ public object SqlPrecedence {
      * A query expression and `VALUES` have no closing token of their own, so they return [ANY] and must be wrapped in
      * every nested position. So does `LIKE ... ESCAPE`, because its escape expression runs to the end of the input.
      *
-     * @throws UnsupportedOperationException if [node] is an expression type this table doesn't know. A new
-     * expression type must be classified here, so that printers don't silently drop its parentheses.
+     * An expression type this table doesn't know, such as a subclass of [Expr] outside this library, returns [ANY],
+     * so printers always wrap it and its output still parses back the same way. A new built-in expression type should
+     * be classified here so it doesn't get extra parentheses.
      */
     @JvmStatic
     public fun of(node: Expr): Int = when (node) {
@@ -126,25 +129,19 @@ public object SqlPrecedence {
         is ExprJsonExists, is ExprJsonParse, is ExprJsonQuery, is ExprJsonValue, is ExprMap, is ExprMatch,
         is ExprNullIf, is ExprOverlay, is ExprParameter, is ExprPath, is ExprPosition, is ExprRowValue,
         is ExprSessionAttribute, is ExprStruct, is ExprSubstring, is ExprTrim, is ExprVarRef, is ExprVariant,
-        is ExprWindowFunction -> PRIMARY
-        else -> throw UnsupportedOperationException("No precedence for ${node::class.simpleName}")
+        is ExprWindowFunction, is ExprWindow -> PRIMARY
+        else -> ANY
     }
 
     /**
      * Returns the lowest precedence the right operand of [node] can have without parentheses.
      *
      * A binary operator is left-associative, so its right operand must bind more tightly than it does. The operand of
-     * a sign must be primary, so `-(-1)` doesn't print as the comment `--1`.
+     * a prefix operator must be primary: printers write the operator with no space after it, so `-(-1)` would
+     * otherwise print as the comment `--1`, and `~(-1)` as the operator `~-` applied to `1`.
      */
     @JvmStatic
-    public fun rhsMin(node: ExprOperator): Int {
-        val level = of(node)
-        return when {
-            node.lhs != null -> level + 1
-            level == SIGN -> PRIMARY
-            else -> ADDITIVE
-        }
-    }
+    public fun rhsMin(node: ExprOperator): Int = if (node.lhs != null) of(node) + 1 else PRIMARY
 
     private fun operator(symbol: String, unary: Boolean): Int = when (symbol) {
         "=", "<>", "!=", "<", ">", "<=", ">=" -> PREDICATE

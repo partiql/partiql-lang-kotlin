@@ -475,7 +475,7 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
     }
 
     private fun setOpLevel(setOp: QueryBody.SetOp): Int =
-        if (setOp.type.setOpType.code() == SetOpType.INTERSECT) 2 else 1
+        if (setOp.type.setOpType.code() == SetOpType.INTERSECT) INTERSECT_LEVEL else UNION_EXCEPT_LEVEL
 
     // --- J. Other Clauses ---
 
@@ -564,3 +564,9 @@ private class DocVisitor : AstVisitor<Doc, Unit>() {
  * The prefix the parser adds to the name of a function that has no source form, such as DATE_ADD.
  */
 internal const val SYSTEM_PREFIX_INTERNAL: String = "\uFDEF"
+
+/**
+ * Set-operation levels: INTERSECT binds more tightly than UNION and EXCEPT.
+ */
+private const val UNION_EXCEPT_LEVEL: Int = 1
+private const val INTERSECT_LEVEL: Int = 2
