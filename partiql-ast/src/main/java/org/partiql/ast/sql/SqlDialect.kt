@@ -1057,7 +1057,7 @@ public abstract class SqlDialect : AstVisitor<SqlBlock, SqlBlock>() {
 
     override fun visitSelectItemStar(node: SelectItem.Star, tail: SqlBlock): SqlBlock {
         var t = tail
-        t = visitExprWrapped(node.expr, t)
+        t = visitOperand(node.expr, t, SqlPrecedence.PRIMARY)
         t = t concat ".*"
         return t
     }
