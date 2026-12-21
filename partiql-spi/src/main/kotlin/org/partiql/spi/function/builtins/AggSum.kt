@@ -9,6 +9,8 @@ import org.partiql.spi.function.builtins.internal.AccumulatorSumBigInt
 import org.partiql.spi.function.builtins.internal.AccumulatorSumDecimal
 import org.partiql.spi.function.builtins.internal.AccumulatorSumDouble
 import org.partiql.spi.function.builtins.internal.AccumulatorSumDynamic
+import org.partiql.spi.function.builtins.internal.AggOverloadDecimal
+import org.partiql.spi.function.builtins.internal.DecimalAggTypes
 import org.partiql.spi.types.PType
 
 /**
@@ -16,7 +18,8 @@ import org.partiql.spi.types.PType
  * Return types are mostly implementation-defined. Follows what postgresql does for the non-dynamic cases.
  *
  * Return type for tinyint, smalllint, integer -> bigint
- * Return type for bigint, decimal -> decimal
+ * Return type for bigint -> decimal(38, 0)
+ * Return type for decimal(p, s) -> decimal(max(38, p), s)
  * Return type for numeric -> numeric
  * Return type for float and double precision -> double precision
  * Return type for dynamic:
@@ -24,6 +27,11 @@ import org.partiql.spi.types.PType
  * - if all values are exact numeric (all integral + decimal/numeric) -> decimal
  * - otherwise -> double precision
  */
+
+/**
+ * `SUM(BIGINT)` is `DECIMAL(38, 0)`: exact, with the scale of the argument (SQL:2023 Subclause 10.9).
+ */
+private val SUM_BIGINT = PType.decimal(38, 0)
 
 internal val Agg_SUM__INT8__INT8 = Aggregation.overload(
     name = "sum",
@@ -54,11 +62,11 @@ internal val Agg_SUM__INT32__INT32 = Aggregation.overload(
 
 internal val Agg_SUM__INT64__INT64 = Aggregation.overload(
     name = "sum",
-    returns = DefaultDecimal.DECIMAL,
+    returns = SUM_BIGINT,
     parameters = arrayOf(
         Parameter("value", PType.bigint())
     ),
-    accumulator = { AccumulatorSumDecimal(DefaultDecimal.DECIMAL) },
+    accumulator = { AccumulatorSumDecimal(SUM_BIGINT) },
 )
 
 internal val Agg_SUM__NUMERIC__NUMERIC = Aggregation.overload(
@@ -70,13 +78,11 @@ internal val Agg_SUM__NUMERIC__NUMERIC = Aggregation.overload(
     accumulator = { AccumulatorSumDecimal(DefaultNumeric.NUMERIC) },
 )
 
-internal val Agg_SUM__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = Aggregation.overload(
+internal val Agg_SUM__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = AggOverloadDecimal(
     name = "sum",
-    returns = DefaultDecimal.DECIMAL,
-    parameters = arrayOf(
-        Parameter("value", DefaultDecimal.DECIMAL), // TODO: Rewrite aggregations using new function modeling.
-    ),
-    accumulator = { AccumulatorSumDecimal(DefaultDecimal.DECIMAL) },
+    returns = DecimalAggTypes::sum,
+    accumulator = ::AccumulatorSumDecimal,
+    legacyAccumulator = { AccumulatorSumDecimal(DefaultDecimal.DECIMAL) },
 )
 
 internal val Agg_SUM__FLOAT32__FLOAT32 = Aggregation.overload(

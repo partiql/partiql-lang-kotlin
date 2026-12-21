@@ -4,6 +4,7 @@
 package org.partiql.spi.function.builtins
 
 import org.partiql.spi.function.Parameter
+import org.partiql.spi.function.builtins.internal.FnOverloadDecimalSameType
 import org.partiql.spi.types.PType
 import org.partiql.spi.utils.FunctionUtils
 
@@ -57,15 +58,7 @@ internal val Fn_POS__INT__INT = FunctionUtils.hidden(
     args[0]
 }
 
-internal val Fn_POS__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = FunctionUtils.hidden(
-
-    name = "pos",
-    returns = PType.decimal(38, 19), // TODO: Rewrite this using the new modeling
-    parameters = arrayOf(Parameter("value", PType.decimal(38, 19))),
-
-) { args ->
-    args[0]
-}
+internal val Fn_POS__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = FnOverloadDecimalSameType(FunctionUtils.hide("pos")) { it }
 
 internal val Fn_POS__FLOAT32__FLOAT32 = FunctionUtils.hidden(
 

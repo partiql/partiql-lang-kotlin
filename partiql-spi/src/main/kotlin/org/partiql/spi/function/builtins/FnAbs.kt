@@ -5,6 +5,7 @@ package org.partiql.spi.function.builtins
 
 import org.partiql.spi.function.Function
 import org.partiql.spi.function.Parameter
+import org.partiql.spi.function.builtins.internal.FnOverloadDecimalSameType
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.types.PType
 import org.partiql.spi.utils.IntervalUtils.INTERVAL_MAX_PRECISION
@@ -86,16 +87,9 @@ internal val Fn_ABS__NUMERIC__NUMERIC = Function.overload(
     Datum.numeric(value.abs())
 }
 
-internal val Fn_ABS__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = Function.overload(
-    name = "abs",
-    returns = PType.decimal(39, 19), // TODO: Rewrite using new function modeling.
-    parameters = arrayOf(Parameter("value", PType.decimal(38, 19))),
-) { args ->
-    // The result has the type of the input (SQL:2023 §6.31 Syntax Rule 11), so a value past 38 digits keeps its
-    // precision and scale.
-    val type = args[0].type
-    Datum.decimal(args[0].bigDecimal.abs(), type.precision, type.scale)
-}
+// The result has the type of the input (SQL:2023 §6.31 Syntax Rule 11), so a value past 38 digits keeps its precision
+// and scale.
+internal val Fn_ABS__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = FnOverloadDecimalSameType("abs") { it.abs() }
 
 internal val Fn_ABS__FLOAT32__FLOAT32 = Function.overload(
     name = "abs",

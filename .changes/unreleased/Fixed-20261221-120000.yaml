@@ -1,0 +1,5 @@
+kind: Fixed
+body: Fixed unary `+`/`-`, `ABS`, `SUM`, `AVG`, `MIN`, and `MAX` over `DECIMAL(p, s)` returning `DECIMAL(38, 19)` instead of a type computed from `p` and `s`; `AVG` over `DECIMAL` now rounds to its declared scale.
+time: 2026-12-21T12:00:00Z
+custom:
+  Author: xd1313113

@@ -54,14 +54,7 @@ internal val Agg_MIN__INT__INT = Aggregation.overload(
     accumulator = ::AccumulatorMin,
 )
 
-internal val Agg_MIN__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = Aggregation.overload(
-    name = "min",
-    returns = PType.decimal(38, 19),
-    parameters = arrayOf(
-        Parameter("value", PType.decimal(38, 19)), // TODO: Rewrite aggregations using new function modeling.
-    ),
-    accumulator = ::AccumulatorMin,
-)
+internal val Agg_MIN__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = AggOverloadSameType("min", DefaultDecimal.DECIMAL, ::AccumulatorMin)
 
 internal val Agg_MIN__FLOAT32__FLOAT32 = Aggregation.overload(
     name = "min",
