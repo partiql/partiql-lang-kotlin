@@ -59,16 +59,7 @@ internal val Agg_MAX__NUMERIC__NUMERIC = Aggregation.overload(
     accumulator = ::AccumulatorMax,
 )
 
-internal val Agg_MAX__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = Aggregation.overload(
-
-    name = "max",
-    returns = PType.decimal(38, 19),
-    parameters = arrayOf(
-        Parameter("value", PType.decimal(38, 19)), // TODO: Rewrite aggregations using new function modeling.
-    ),
-
-    accumulator = ::AccumulatorMax,
-)
+internal val Agg_MAX__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = AggOverloadSameType("max", DefaultDecimal.DECIMAL, ::AccumulatorMax)
 
 internal val Agg_MAX__FLOAT32__FLOAT32 = Aggregation.overload(
 

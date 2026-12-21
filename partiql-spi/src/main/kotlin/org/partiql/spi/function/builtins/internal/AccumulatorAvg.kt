@@ -13,8 +13,14 @@ import org.partiql.spi.utils.NumberUtils.numberValue
 import org.partiql.spi.utils.NumberUtils.toTargetType
 import org.partiql.spi.value.Datum
 import java.math.BigDecimal
+import java.math.RoundingMode
 
-internal class AccumulatorAvgDecimal : Accumulator() {
+/**
+ * @param targetType the `DECIMAL` result type, which the average is rounded (half up, as for `/`) to; when null, the
+ * average keeps up to 38 significant digits and is typed `DECIMAL(38, 0)` whatever its scale (legacy behavior, still
+ * used by `AVG` over integer and `NUMERIC` arguments).
+ */
+internal class AccumulatorAvgDecimal(private val targetType: PType? = null) : Accumulator() {
     private var sum: BigDecimal = BigDecimal.ZERO
     private var count: Long = 0L
     private var init = false
@@ -29,8 +35,12 @@ internal class AccumulatorAvgDecimal : Accumulator() {
         count += 1L
     }
 
-    override fun value(): Datum = when (count) {
-        0L -> Datum.nullValue(DefaultDecimal.DECIMAL)
+    override fun value(): Datum = when {
+        count == 0L -> Datum.nullValue(targetType ?: DefaultDecimal.DECIMAL)
+        targetType != null -> {
+            val avg = sum.divide(bigDecimalOf(count), targetType.scale, RoundingMode.HALF_UP)
+            Datum.decimal(checkDecimalResult(avg, "AVG"), targetType.precision, targetType.scale)
+        }
         else -> Datum.decimal(checkDecimalResult(bigDecimalOf(sum).divide(bigDecimalOf(count), MATH_CONTEXT), "AVG"))
     }
 }

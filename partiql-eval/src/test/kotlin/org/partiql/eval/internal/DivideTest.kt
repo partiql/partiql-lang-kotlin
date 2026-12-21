@@ -31,12 +31,6 @@ class DivideTest {
         11,
     )
 
-    private val unitRatio = Datum.decimal(
-        BigDecimal("1.00000000000"),
-        38,
-        11,
-    )
-
     private val salaries = Global(
         name = "salaries",
         value = Datum.bag(
@@ -85,25 +79,19 @@ class DivideTest {
                 ORDER BY id
             """.trimIndent(),
             mode = Mode.PERMISSIVE(),
+            // SUM(DECIMAL(10, 2)) is DECIMAL(38, 2), so DECIMAL(10, 2) / DECIMAL(38, 2) is DECIMAL(38, 28).
             expected = Datum.array(
                 listOf(
-                    salary(id = 1, dept = "engineering", amount = "100000.00", ratio = ratio),
-                    salary(
-                        id = 2,
-                        dept = "engineering",
-                        amount = "210000.00",
-                        ratio = Datum.decimal(
-                            BigDecimal("0.67741935484"),
-                            38,
-                            11,
-                        ),
-                    ),
-                    salary(id = 3, dept = "hr", amount = "50000.00", ratio = unitRatio),
+                    salary(id = 1, dept = "engineering", amount = "100000.00", ratio = aggregateRatio("0.3225806451612903225806451613")),
+                    salary(id = 2, dept = "engineering", amount = "210000.00", ratio = aggregateRatio("0.6774193548387096774193548387")),
+                    salary(id = 3, dept = "hr", amount = "50000.00", ratio = aggregateRatio("1.0000000000000000000000000000")),
                 ),
             ),
             globals = listOf(salaries),
         ).run()
     }
+
+    private fun aggregateRatio(value: String): Datum = Datum.decimal(BigDecimal(value), 38, 28)
 
     private fun salary(id: Int, dept: String, amount: String, ratio: Datum? = null): Datum {
         val fields = mutableListOf(

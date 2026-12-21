@@ -8,6 +8,8 @@ import org.partiql.spi.function.Parameter
 import org.partiql.spi.function.builtins.internal.AccumulatorAvgDecimal
 import org.partiql.spi.function.builtins.internal.AccumulatorAvgDouble
 import org.partiql.spi.function.builtins.internal.AccumulatorAvgDynamic
+import org.partiql.spi.function.builtins.internal.AggOverloadDecimal
+import org.partiql.spi.function.builtins.internal.DecimalAggTypes
 import org.partiql.spi.types.PType
 
 /**
@@ -66,14 +68,11 @@ internal val Agg_AVG__NUMERIC__NUMERIC = Aggregation.overload(
     accumulator = ::AccumulatorAvgDecimal,
 )
 
-internal val Agg_AVG__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = Aggregation.overload(
-
+internal val Agg_AVG__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = AggOverloadDecimal(
     name = "avg",
-    returns = AVG_DECIMAL,
-    parameters = arrayOf(
-        Parameter("value", AVG_DECIMAL),
-    ),
-    accumulator = ::AccumulatorAvgDecimal,
+    returns = DecimalAggTypes::avg,
+    accumulator = { AccumulatorAvgDecimal(it) },
+    legacyAccumulator = { AccumulatorAvgDecimal() },
 )
 
 internal val Agg_AVG__FLOAT32__FLOAT32 = Aggregation.overload(

@@ -53,7 +53,12 @@ internal class AccumulatorSumDecimal(
     }
 
     override fun value(): Datum {
-        return if (init) checkDecimalResult(sum, "SUM").toTargetType(targetType) else Datum.nullValue(targetType)
+        if (!init) return Datum.nullValue(targetType)
+        val result = checkDecimalResult(sum, "SUM")
+        return when (targetType.code()) {
+            PType.DECIMAL -> Datum.decimal(result, targetType.precision, targetType.scale)
+            else -> result.toTargetType(targetType)
+        }
     }
 }
 

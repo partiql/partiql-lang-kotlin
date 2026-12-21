@@ -3383,8 +3383,9 @@ internal class PlanTyperTestsPorted {
                     PType.row(
                         PTypeField.of("a", PType.decimal(2, 1)),
                         PTypeField.of("c", PType.bigint()),
-                        PTypeField.of("s", PType.decimal(38, 19)), // TODO: Check this
-                        PTypeField.of("m", PType.decimal(38, 19)),
+                        // SUM keeps the scale of its argument; MIN keeps its type (SQL:2023 Subclause 10.9).
+                        PTypeField.of("s", PType.decimal(38, 1)),
+                        PTypeField.of("m", PType.decimal(2, 1)),
                     )
                 ),
             ),
@@ -4053,8 +4054,8 @@ internal class PlanTyperTestsPorted {
             SuccessTestCase(
                 name = "Window aggregate over a group aggregate",
                 query = "SELECT VALUE SUM(SUM(t.a)) OVER (ORDER BY b) FROM $windowData AS t GROUP BY t.b AS b",
-                // SUM(INT) is BIGINT and SUM(BIGINT) is DECIMAL, the same as for group aggregates.
-                expected = PType.bag(PType.decimal(38, 19)),
+                // SUM(INT) is BIGINT and SUM(BIGINT) is DECIMAL(38, 0), the same as for group aggregates.
+                expected = PType.bag(PType.decimal(38, 0)),
                 warnings = windowWarning,
             ),
             // Note: SUM/AVG over non-numeric arguments (e.g. STRING, BOOL) are not planning errors for group aggregates

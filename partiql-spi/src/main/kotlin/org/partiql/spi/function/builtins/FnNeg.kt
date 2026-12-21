@@ -4,6 +4,7 @@
 package org.partiql.spi.function.builtins
 
 import org.partiql.spi.function.Parameter
+import org.partiql.spi.function.builtins.internal.FnOverloadDecimalSameType
 import org.partiql.spi.function.builtins.internal.PErrors
 import org.partiql.spi.types.PType
 import org.partiql.spi.utils.FunctionUtils
@@ -80,16 +81,7 @@ internal val Fn_NEG__INT__INT = FunctionUtils.hidden(
     Datum.numeric(value.negate())
 }
 
-internal val Fn_NEG__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = FunctionUtils.hidden(
-
-    name = "neg",
-    returns = PType.decimal(38, 19), // TODO: Rewrite using new function modeling.
-    parameters = arrayOf(Parameter("value", PType.decimal(38, 19))),
-
-) { args ->
-    val value = args[0].bigDecimal
-    Datum.decimal(value.negate())
-}
+internal val Fn_NEG__DECIMAL_ARBITRARY__DECIMAL_ARBITRARY = FnOverloadDecimalSameType(FunctionUtils.hide("neg")) { it.negate() }
 
 internal val Fn_NEG__FLOAT32__FLOAT32 = FunctionUtils.hidden(
 
