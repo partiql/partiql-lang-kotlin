@@ -1,0 +1,5 @@
+kind: Added
+body: '**EXPERIMENTAL**: The evaluator evaluates `RelWith`, so plans built with `forceInlineWithClause(false)` can be evaluated; each WITH list element is evaluated once, when it is first referenced ([#2063](https://github.com/partiql/partiql-lang-kotlin/issues/2063)).'
+time: 2026-12-21T14:00:00Z
+custom:
+  Author: xd1313113

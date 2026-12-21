@@ -43,6 +43,7 @@ public class SuccessTestCase(
     val globals: List<Global> = emptyList(),
     val jvmEquality: Boolean = false,
     val identity: String? = null,
+    val inlineWith: Boolean = true,
 ) : PTestCase {
 
     constructor(
@@ -54,10 +55,16 @@ public class SuccessTestCase(
         identity: String? = null,
     ) : this("no_name", input, expected, mode, globals, jvmEquality, identity)
 
+    /**
+     * This test case, with the WITH list elements inlined or not; see [planners].
+     */
+    fun inlineWith(inline: Boolean): SuccessTestCase =
+        SuccessTestCase(name, input, expected, mode, globals, jvmEquality, identity, inline)
+
     private val compiler = PartiQLCompiler.standard()
     private val parser = PartiQLParser.standard()
-    private val planner = PartiQLPlanner.standard()
-    private val refPlanner = PartiQLPlanner.builder().useRefs().build()
+    private val planner = planners(inlineWith).first
+    private val refPlanner = planners(inlineWith).second
     private val vm = PartiQLVM.standard()
 
     override fun run() {
@@ -116,7 +123,7 @@ public class SuccessTestCase(
     }
 
     override fun toString(): String {
-        return "$name ($mode): $input"
+        return "$name ($mode${if (inlineWith) "" else ", not inlined"}): $input"
     }
 
     private fun session(catalog: Catalog): Session {
@@ -136,6 +143,7 @@ public class FailureTestCase(
     val mode: Mode = Mode.STRICT(), // default to run in STRICT mode
     val globals: List<Global> = emptyList(),
     val expectedCode: Int? = null, // when set, the thrown error must be a PRuntimeException with this PError code
+    val inlineWith: Boolean = true,
 ) : PTestCase {
 
     constructor(
@@ -144,10 +152,15 @@ public class FailureTestCase(
         globals: List<Global> = emptyList()
     ) : this("no_name", input, mode, globals)
 
+    /**
+     * This test case, with the WITH list elements inlined or not; see [planners].
+     */
+    fun inlineWith(inline: Boolean): FailureTestCase = FailureTestCase(name, input, mode, globals, expectedCode, inline)
+
     private val compiler = PartiQLCompiler.standard()
     private val parser = PartiQLParser.standard()
-    private val planner = PartiQLPlanner.standard()
-    private val refPlanner = PartiQLPlanner.builder().useRefs().build()
+    private val planner = planners(inlineWith).first
+    private val refPlanner = planners(inlineWith).second
     private val vm = PartiQLVM.standard()
 
     override fun run() {
@@ -204,12 +217,22 @@ public class FailureTestCase(
         assertCode(vmThrown, "VM PATH")
     }
 
+    override fun toString(): String {
+        return "$name ($mode${if (inlineWith) "" else ", not inlined"}): $input"
+    }
+
     private fun assertCode(thrown: Throwable, path: String) {
         val code = expectedCode ?: return
         assertTrue(thrown is PRuntimeException && thrown.error.code() == code, "[$path] Expected PError code $code but got: $thrown")
     }
-
-    override fun toString(): String {
-        return "$name ($mode): $input"
-    }
 }
+
+/**
+ * The planner and the planner of integer-referenced plans (see `useRefs`), with the WITH list elements inlined (the
+ * default) or not, in which case the evaluator evaluates the RelWith.
+ */
+@Suppress("DEPRECATION") // forceInlineWithClause
+private fun planners(inlineWith: Boolean): Pair<PartiQLPlanner, PartiQLPlanner> = Pair(
+    PartiQLPlanner.builder().forceInlineWithClause(inlineWith).build(),
+    PartiQLPlanner.builder().forceInlineWithClause(inlineWith).useRefs().build(),
+)

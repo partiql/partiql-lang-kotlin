@@ -53,10 +53,14 @@ class WithInliningTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("notInlined")
     fun `WITH list elements that are not inlined are planned`(name: String, query: String) {
-        val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
+        val planner = notInlinedPlanner()
         val errors = plan(query, planner)
         assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
     }
+
+    // forceInlineWithClause is deprecated, see https://github.com/partiql/partiql-lang-kotlin/issues/2063.
+    @Suppress("DEPRECATION")
+    private fun notInlinedPlanner(): PartiQLPlanner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
 
     private fun plan(query: String, planner: PartiQLPlanner): PErrorCollector {
         val statement = parser.parse(query).statements.single()

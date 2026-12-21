@@ -1,0 +1,5 @@
+kind: Fixed
+body: Fixed an `INNER` or `LEFT JOIN` whose right side references an enclosing query, and the query of a `WITH` clause that references an enclosing query, failing with `Invalid variable reference`.
+time: 2026-12-21T14:01:00Z
+custom:
+  Author: xd1313113

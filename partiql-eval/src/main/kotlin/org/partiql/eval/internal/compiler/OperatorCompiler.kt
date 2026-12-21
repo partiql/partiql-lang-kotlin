@@ -33,6 +33,7 @@ import org.partiql.eval.internal.operator.rel.RelOpUnionAll
 import org.partiql.eval.internal.operator.rel.RelOpUnionDistinct
 import org.partiql.eval.internal.operator.rel.RelOpUnpivot
 import org.partiql.eval.internal.operator.rel.RelOpWindow
+import org.partiql.eval.internal.operator.rel.RelOpWith
 import org.partiql.eval.internal.operator.rel.WorkingTable
 import org.partiql.eval.internal.operator.rex.ExprArray
 import org.partiql.eval.internal.operator.rex.ExprBag
@@ -287,6 +288,7 @@ internal class OperatorCompiler(
                 if (rel.all) RelOpExceptAll(lhs, rhs) else RelOpExceptDistinct(lhs, rhs)
             }
             is PRel.Exclude -> RelOpExclude(compileRel(rel.input), rel.exclusions)
+            is PRel.With -> RelOpWith(compileRel(rel.input), rel.elements.map { compile(it) })
             is PRel.Custom -> rel.factory()
             is PRel.Window -> {
                 val input = compileRel(rel.input)

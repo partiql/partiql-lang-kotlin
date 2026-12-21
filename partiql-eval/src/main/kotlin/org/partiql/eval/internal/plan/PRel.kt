@@ -27,6 +27,10 @@ internal sealed class PRel {
     data class Except(val lhs: PRel, val rhs: PRel, val all: Boolean, override val type: RelType? = null) : PRel()
     data class Exclude(val input: PRel, val exclusions: List<Exclusion>, override val type: RelType? = null) : PRel()
     data class Window(val input: PRel, val functions: List<PWindowFn>, val partitions: List<PExpr>, val sorts: List<PCollation>, override val type: RelType? = null) : PRel()
+    /**
+     * @property elements the representations of the WITH list elements, in order.
+     */
+    data class With(val input: PRel, val elements: List<PExpr>, override val type: RelType? = null) : PRel()
     class Custom(val factory: () -> ExprRelation, override val type: RelType? = null) : PRel()
 }
 

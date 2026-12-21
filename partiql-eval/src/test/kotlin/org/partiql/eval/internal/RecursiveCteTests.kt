@@ -35,6 +35,12 @@ class RecursiveCteTests {
     @Execution(ExecutionMode.CONCURRENT)
     fun successTests(tc: SuccessTestCase) = tc.run()
 
+    // The same tests, with plans that keep the WITH list elements, which the evaluator evaluates (RelWith).
+    @ParameterizedTest
+    @MethodSource("successTestCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun successTestsNotInlined(tc: SuccessTestCase) = tc.inlineWith(false).run()
+
     @Test
     fun `a dynamic recursive value out of the range of the seed type is an error in STRICT mode`() = FailureTestCase(
         name = "BIGINT value into an INT column",

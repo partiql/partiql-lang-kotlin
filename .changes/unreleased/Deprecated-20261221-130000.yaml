@@ -1,0 +1,5 @@
+kind: Deprecated
+body: Deprecated `PartiQLPlannerBuilder.forceInlineWithClause`; the default will change to not inlining `WITH` list elements, and then the option will be removed ([#2063](https://github.com/partiql/partiql-lang-kotlin/issues/2063)).
+time: 2026-12-21T13:00:00Z
+custom:
+  Author: xd1313113

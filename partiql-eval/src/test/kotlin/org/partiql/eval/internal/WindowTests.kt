@@ -158,6 +158,7 @@ class WindowTests {
         assertEquals(0, Datum.comparator(true, true).compare(expected, permissive), "Actual: $permissive")
     }
 
+    @Suppress("DEPRECATION") // forceInlineWithClause, see https://github.com/partiql/partiql-lang-kotlin/issues/2063
     private fun planningProblems(query: String, inlineWith: Boolean = true): PErrorCollector {
         val statement = PartiQLParser.standard().parse(query).statements.single()
         val session = Session.builder()

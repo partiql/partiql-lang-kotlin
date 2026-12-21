@@ -66,12 +66,24 @@ public class PartiQLPlannerBuilder {
      * **NOTE** This is experimental and subject to change without prior notice!
      *
      * Experimental planner mode to control whether WITH variable references are replaced with their definitions.
-     * Evaluating plans without the inline WITH rewrites is not yet supported. Users seeking to evaluate the WITH clause
-     * should use the default planner or set [replaceWith] to true.
+     * Without inlining, the plan keeps the WITH list elements in a `RelWith`, which the evaluator evaluates: each
+     * element is evaluated once, when it is first referenced, rather than once per reference.
+     *
+     * Inlining applies at typing time. It may fail for an element that is lateral or references an enclosing query
+     * (https://github.com/partiql/partiql-lang-kotlin/issues/2058), and an element referenced N times is evaluated
+     * N times.
      *
      * @param replaceWith denotes whether to replace WITH variable references with their definitions.
      * @return
+     * @deprecated This option will be removed. The default will change to keeping the WITH list elements in a
+     * `RelWith`, as `forceInlineWithClause(false)` does, and then the option will be removed
+     * (https://github.com/partiql/partiql-lang-kotlin/issues/2063).
      */
+    @Deprecated(
+        message = "This option will be removed. The default will change to keeping the WITH list elements in a " +
+            "RelWith, as forceInlineWithClause(false) does, and then the option will be removed " +
+            "(https://github.com/partiql/partiql-lang-kotlin/issues/2063)."
+    )
     public fun forceInlineWithClause(replaceWith: Boolean = true): PartiQLPlannerBuilder {
         if (replaceWith) {
             flags.add(PlannerFlag.FORCE_INLINE_WITH_CLAUSE)
