@@ -953,15 +953,18 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             // Rename the rows of a query in the query itself, by projecting its constructor (which is evaluated in the
             // same scope as a projection), rather than in a query scanning it: the scan would evaluate the query within
             // one more scope than it has been typed in, so its references to the prior WITH list elements, and to the
-            // enclosing queries, would refer to the wrong scopes.
-            val input = when (val select = rex.op as? Rex.Op.Select) {
-                null -> rel(Rel.Type(listOf(Rel.Binding("_0", getElementTypeForFromSource(rex.type))), props = emptySet()), relOpScan(rex, isPathWildcard = false))
+            // enclosing queries, would refer to the wrong scopes. The constructor of a SELECT list is its single
+            // binding, which is not projected again.
+            val select = rex.op as? Rex.Op.Select
+            val constructor = select?.constructor?.op as? Rex.Op.Var.Local
+            val input = when {
+                select == null -> rel(Rel.Type(listOf(Rel.Binding("_0", getElementTypeForFromSource(rex.type))), props = emptySet()), relOpScan(rex, isPathWildcard = false))
+                constructor != null && constructor.depth == 0 && constructor.ref == 0 && select.rel.type.schema.size == 1 -> select.rel
                 else -> rel(Rel.Type(listOf(Rel.Binding("_0", select.constructor.type)), props = emptySet()), relOpProject(select.rel, listOf(select.constructor)))
             }
             val renamed = renameColumns(input, element)
             val rowType = renamed.type.schema.single().type
-            val constructor = rex(rowType, rexOpVarLocal(0, 0))
-            return rex(CompilerType(PType.bag(rowType)), rexOpSelect(constructor, renamed))
+            return rex(CompilerType(PType.bag(rowType)), rexOpSelect(rex(rowType, rexOpVarLocal(0, 0)), renamed))
         }
 
         /**
