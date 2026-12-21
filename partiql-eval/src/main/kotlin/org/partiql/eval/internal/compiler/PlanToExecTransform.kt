@@ -299,7 +299,9 @@ internal class PlanToExecTransform(
         return PRel.Window(input, functions, partitions, sorts, rel.type)
     }
 
-    override fun visitWith(rel: RelWith, ctx: Unit): Any = visitRel(rel.input)
+    // The type of a RelWith is the type of its input; RelWith does not derive it.
+    override fun visitWith(rel: RelWith, ctx: Unit): Any =
+        PRel.With(visitRel(rel.input), rel.elements.map { visitRex(it.representation) }, rel.input.type)
 
     // --- Helpers ---
 

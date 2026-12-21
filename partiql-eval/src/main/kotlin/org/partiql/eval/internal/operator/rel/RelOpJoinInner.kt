@@ -24,7 +24,10 @@ internal class RelOpJoinInner(
     override fun openPeeking(env: Environment) {
         this.env = env
         lhs.open(env)
-        rhs.open(env)
+        // The planner types the RHS of an INNER or LEFT join within the scope of the LHS (it is a correlated join, a
+        // RelCorrelate, only if the RHS references the LHS), so the variables of the enclosing scopes are one frame
+        // deeper in the RHS. As the RHS of a RelJoin does not reference the LHS, an empty frame stands for it.
+        rhs.open(env.push(Row()))
         // Materialize RHS so we can rescan per LHS row
         rhsRows = mutableListOf<Row>().also { list ->
             for (row in rhs) { list.add(row) }

@@ -950,7 +950,14 @@ internal class PlanTyper(private val env: Env, config: Context, private val flag
             if (element.columns == null) {
                 return rex
             }
-            val input = rel(Rel.Type(listOf(Rel.Binding("_0", getElementTypeForFromSource(rex.type))), props = emptySet()), relOpScan(rex, isPathWildcard = false))
+            // Rename the rows of a query in the query itself, by projecting its constructor (which is evaluated in the
+            // same scope as a projection), rather than in a query scanning it: the scan would evaluate the query within
+            // one more scope than it has been typed in, so its references to the prior WITH list elements, and to the
+            // enclosing queries, would refer to the wrong scopes.
+            val input = when (val select = rex.op as? Rex.Op.Select) {
+                null -> rel(Rel.Type(listOf(Rel.Binding("_0", getElementTypeForFromSource(rex.type))), props = emptySet()), relOpScan(rex, isPathWildcard = false))
+                else -> rel(Rel.Type(listOf(Rel.Binding("_0", select.constructor.type)), props = emptySet()), relOpProject(select.rel, listOf(select.constructor)))
+            }
             val renamed = renameColumns(input, element)
             val rowType = renamed.type.schema.single().type
             val constructor = rex(rowType, rexOpVarLocal(0, 0))

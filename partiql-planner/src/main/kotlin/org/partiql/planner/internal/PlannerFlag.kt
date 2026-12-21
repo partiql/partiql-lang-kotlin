@@ -21,6 +21,10 @@ internal enum class PlannerFlag {
     /**
      * Experimental flag to enable planner to replace references to WITH variables with their definitions.
      * By default, this flag is included in the default planner phase.
+     *
+     * Its only public setter, `PartiQLPlannerBuilder.forceInlineWithClause`, is deprecated. The flag, and the
+     * inlining-only code in `PlanTyper` and `Scope`, are to be removed once the default changes to not inlining
+     * (https://github.com/partiql/partiql-lang-kotlin/issues/2063).
      */
     FORCE_INLINE_WITH_CLAUSE,
 

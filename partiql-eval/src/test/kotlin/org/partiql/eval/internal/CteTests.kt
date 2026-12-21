@@ -25,6 +25,18 @@ class CteTests {
     @Execution(ExecutionMode.CONCURRENT)
     fun failureTests(tc: FailureTestCase) = tc.run()
 
+    // The same tests, with plans that keep the WITH list elements, which the evaluator evaluates (RelWith).
+
+    @ParameterizedTest
+    @MethodSource("successTestCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun successTestsNotInlined(tc: SuccessTestCase) = tc.inlineWith(false).run()
+
+    @ParameterizedTest
+    @MethodSource("failureTestCases")
+    @Execution(ExecutionMode.CONCURRENT)
+    fun failureTestsNotInlined(tc: FailureTestCase) = tc.inlineWith(false).run()
+
     companion object {
         @JvmStatic
         fun successTestCases() = listOf(

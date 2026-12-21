@@ -2,6 +2,7 @@ package org.partiql.eval.internal.operator.rex
 
 import org.partiql.eval.Environment
 import org.partiql.eval.ExprValue
+import org.partiql.eval.internal.operator.rel.RelOpWith
 import org.partiql.spi.value.Datum
 
 /**
@@ -12,5 +13,9 @@ internal class ExprVar(
     private var offset: Int,
 ) : ExprValue {
 
-    override fun eval(env: Environment): Datum = env.get(depth, offset)
+    override fun eval(env: Environment): Datum = when (val value = env.get(depth, offset)) {
+        // A WITH list element is evaluated when it is first referenced.
+        is RelOpWith.Element -> value.force()
+        else -> value
+    }
 }

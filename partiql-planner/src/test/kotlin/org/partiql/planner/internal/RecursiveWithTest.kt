@@ -96,7 +96,7 @@ class RecursiveWithTest {
             )
             SELECT VALUE c.n FROM cnt AS c
         """.trimIndent()
-        val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
+        val planner = notInlinedPlanner()
         val (plan, errors) = plan(query, planner)
         assertTrue(errors.problems.isEmpty(), "Unexpected problems: ${errors.problems}")
         val union = plan.collect<RelRecursiveUnion>().single()
@@ -189,7 +189,7 @@ class RecursiveWithTest {
             )
             SELECT VALUE n.name FROM nodes AS n
         """.trimIndent()
-        val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
+        val planner = notInlinedPlanner()
         val (plan, errors) = plan(query, planner)
         assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
         assertEquals(1, plan.collect<RelRecursiveUnion>().single().recursive.collect<RexWorkingTable>().size)
@@ -211,7 +211,7 @@ class RecursiveWithTest {
         assertTrue(errors.errors.none { it.code() == PError.INVALID_RECURSIVE_QUERY }, "Received: ${errors.problems}")
         val features = errors.errors.mapNotNull { it.getOrNull("FEATURE_NAME", String::class.java) }
         assertTrue(features.any { it.contains("lateral") }, "Received: ${errors.problems}")
-        val planner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
+        val planner = notInlinedPlanner()
         val (plan, notInlined) = plan(lateral, planner)
         assertTrue(notInlined.errors.isEmpty(), "Unexpected problems: ${notInlined.problems}")
         assertEquals(1, plan.collect<RelRecursiveUnion>().single().recursive.collect<RexWorkingTable>().size)
@@ -239,7 +239,7 @@ class RecursiveWithTest {
         val n = 200
         val elements = (0 until n - 1).map { "e$it(n) AS (SELECT x.n FROM e${it + 1} AS x)" } + "e${n - 1}(n) AS ($SEED)"
         val query = "WITH RECURSIVE ${elements.joinToString(", ")} SELECT VALUE x.n FROM e0 AS x"
-        val (_, errors) = plan(query, PartiQLPlanner.builder().forceInlineWithClause(false).build())
+        val (_, errors) = plan(query, notInlinedPlanner())
         assertTrue(errors.errors.isEmpty(), "Unexpected problems: ${errors.problems}")
     }
 
@@ -303,6 +303,10 @@ class RecursiveWithTest {
         assertEquals(PType.ROW, row.code())
         return row.fields.map { it.type.code() }
     }
+
+    // forceInlineWithClause is deprecated, see https://github.com/partiql/partiql-lang-kotlin/issues/2063.
+    @Suppress("DEPRECATION")
+    private fun notInlinedPlanner(): PartiQLPlanner = PartiQLPlanner.builder().forceInlineWithClause(false).build()
 
     private fun plan(query: String, planner: PartiQLPlanner = PartiQLPlanner.standard()): Pair<Plan, PErrorCollector> {
         val statement = parser.parse(query).statements.single()
