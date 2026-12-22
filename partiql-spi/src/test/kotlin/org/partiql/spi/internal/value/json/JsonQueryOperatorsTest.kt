@@ -181,6 +181,44 @@ class JsonQueryOperatorsTest {
     }
 
     @Test
+    fun `JSON_VALUE of a string with a huge exponent doesn't write out its digits`() {
+        val exact = listOf(PType.tinyint(), PType.smallint(), PType.integer(), PType.bigint(), PType.decimal(5, 2), PType.numeric(5, 2), PType.decimal(38, 38))
+        assertTimeoutPreemptively(Duration.ofSeconds(30)) {
+            for (type in exact) {
+                for (s in listOf("1d99999999", "-1d99999999", "12.5d2147483647")) {
+                    assertTrue(value(Datum.string("\"$s\""), "lax $", type).isNull, "$s to $type") // 22003
+                    assertEquals(PError.NUMERIC_VALUE_OUT_OF_RANGE, code { default(Datum.string(s), type) }, "$s to $type")
+                }
+                val zero = default(Datum.integer(0), type).toString()
+                for (s in listOf("1d-99999999", "-1d-99999999", "12.5d-2147483640")) {
+                    assertEquals(zero, value(Datum.string("\"$s\""), "lax $", type).toString(), "$s to $type")
+                }
+                // Zero is in range whatever its exponent.
+                for (n in listOf("0E+99999999", "0E-99999999")) {
+                    val args = listOf(Arg("n", Datum.decimal(BigDecimal(n))))
+                    assertEquals(zero, value(Datum.string("{}"), "lax \$n", type, args = args).toString(), "$n to $type")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `JSON_VALUE of a string with an exponent rounds and checks the range at the limits`() {
+        fun cast(s: String, type: PType) = value(Datum.string("\"$s\""), "lax $", type)
+        assertEquals(1000, cast("1d3", PType.integer()).int)
+        assertEquals(Long.MAX_VALUE, cast("922337203685477580.7d1", PType.bigint()).long)
+        assertEquals(Long.MIN_VALUE, cast("-922337203685477580.8d1", PType.bigint()).long)
+        assertTrue(cast("922337203685477580.8d1", PType.bigint()).isNull)
+        assertTrue(cast("9999999999999999999.5d0", PType.bigint()).isNull)
+        // Half to even for an integer, half up for a decimal.
+        assertEquals(listOf(0, 1, 2, 0), listOf("5d-1", "6d-1", "15d-1", "5d-2").map { cast(it, PType.integer()).int })
+        assertEquals(listOf("0.01", "0.00", "0.00"), listOf("5d-3", "4d-3", "9d-4").map { cast(it, PType.decimal(5, 2)).bigDecimal.toString() })
+        assertEquals(BigDecimal("999.99"), cast("99999d-2", PType.decimal(5, 2)).bigDecimal)
+        assertTrue(cast("999995d-3", PType.decimal(5, 2)).isNull) // rounds up to 1000.00
+        assertTrue(cast("1d3", PType.decimal(5, 2)).isNull)
+    }
+
+    @Test
     fun `NULL and MISSING inputs`() {
         assertTrue(value(Datum.nullValue(PType.string()), "lax $.a").isNull)
         assertTrue(value(Datum.missing(), "lax $.a").isMissing)
