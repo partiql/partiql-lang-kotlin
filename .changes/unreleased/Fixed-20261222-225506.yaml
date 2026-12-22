@@ -1,0 +1,5 @@
+kind: Fixed
+body: Fixed `JSON_VALUE ... RETURNING` an integer or decimal type taking a very long time on a string with a huge exponent, such as `'1d99999999'` ([#2073](https://github.com/partiql/partiql-lang-kotlin/issues/2073)).
+time: 2026-12-22T22:55:06Z
+custom:
+  Author: quatrecentdouze

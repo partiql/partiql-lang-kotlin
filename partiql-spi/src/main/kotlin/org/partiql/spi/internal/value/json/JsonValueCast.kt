@@ -156,8 +156,7 @@ internal object JsonValueCast {
                     else -> BigDecimal.valueOf(long(v))
                 }
                 // Rounds once, to the scale.
-                val rounded = value.setScale(type.scale, RoundingMode.HALF_UP)
-                if (rounded.precision() > type.precision) throw outOfRange(value, type)
+                val rounded = round(value, type.precision, type.scale, RoundingMode.HALF_UP) ?: throw outOfRange(value, type)
                 if (type.code() == PType.NUMERIC) Datum.numeric(rounded, type.precision, type.scale) else Datum.decimal(rounded, type.precision, type.scale)
             }
             PType.REAL -> {
@@ -195,11 +194,26 @@ internal object JsonValueCast {
             d.toLong()
         }
         PType.DECIMAL, PType.NUMERIC -> {
-            val r = v.bigDecimal.setScale(0, RoundingMode.HALF_EVEN)
-            if (r < BigDecimal.valueOf(min) || r > BigDecimal.valueOf(max)) throw outOfRange(v.bigDecimal, type)
+            val r = round(v.bigDecimal, MAX_LONG_DIGITS, 0, RoundingMode.HALF_EVEN)
+            if (r == null || r < BigDecimal.valueOf(min) || r > BigDecimal.valueOf(max)) throw outOfRange(v.bigDecimal, type)
             r.toLong()
         }
         else -> long(v).also { if (it < min || it > max) throw outOfRange(it, type) }
+    }
+
+    /**
+     * [value] rounded to [scale] with [mode], `HALF_UP` or `HALF_EVEN`, or null if that takes more than [precision]
+     * digits. A string such as `1d99999999` is a short decimal with a huge exponent, and `setScale` computes every digit
+     * the exponent stands for, so this checks the magnitude first.
+     */
+    private fun round(value: BigDecimal, precision: Int, scale: Int, mode: RoundingMode): BigDecimal? {
+        // Unless value is zero, 10^(digits - 1) <= |value| < 10^digits.
+        val digits = value.precision().toLong() - value.scale()
+        return when {
+            value.signum() == 0 || digits < -scale -> BigDecimal.ZERO.setScale(scale) // under a tenth of the last place
+            digits > precision - scale -> null
+            else -> value.setScale(scale, mode).takeIf { it.precision() <= precision }
+        }
     }
 
     private fun long(v: Datum): Long = when (v.type.code()) {
@@ -252,6 +266,9 @@ internal object JsonValueCast {
 
     private fun outOfRange(value: Any, type: PType): PRuntimeException =
         PErrors.numericValueOutOfRangeException(JsonTextParser.numberPreview(value.toString()), type)
+
+    /** The digits of `Long.MAX_VALUE`. */
+    private const val MAX_LONG_DIGITS = 19
 
     private val DATETIME = setOf(PType.DATE, PType.TIME, PType.TIMEZ, PType.TIMESTAMP, PType.TIMESTAMPZ)
 
