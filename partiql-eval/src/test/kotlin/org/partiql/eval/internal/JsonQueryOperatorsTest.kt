@@ -59,6 +59,7 @@ class JsonQueryOperatorsTest {
             "JSON_VALUE(PAYLOAD, 'lax $.customer')",
             "JSON_VALUE(PAYLOAD, 'lax $.items[*].sku')",
             "JSON_VALUE('{\"n\": 3000000000}', 'lax $.n' RETURNING INT)",
+            "JSON_VALUE('{\"n\": \"nan\"}', 'lax $.n' RETURNING INT)", // PartiQL's CAST reads NaN, which no integer type holds
             "JSON_VALUE('{\"n\": 1e400}', 'lax $.n')", // a number too large for DOUBLE PRECISION is invalid text
             "JSON_VALUE('{}', 'lax \$j' PASSING '[1e400]' FORMAT JSON AS j)",
             "JSON_VALUE('{\"d\": \"2024-01-31\"}', 'lax $.d' RETURNING DATE)", // PartiQL's CAST has no string to DATE
@@ -204,8 +205,6 @@ class JsonQueryOperatorsTest {
             "0.0 AS BOOLEAN" to "BOOL:false",
             // CastTable rejects every negative double for REAL.
             "-2.5e0 AS REAL" to "REAL:-2.5",
-            // CastTable wraps a double around for SMALLINT; it is out of range.
-            "3.5e38 AS SMALLINT" to "NULL",
             // CastTable gives TIMESTAMP(0) whatever precision is asked for; TIMESTAMP is TIMESTAMP(6).
             "DATE '2024-01-31' AS TIMESTAMP" to "TIMESTAMP(6):2024-01-31T00:00",
             "DATE '2024-01-31' AS TIMESTAMP WITH TIME ZONE" to "TIMESTAMPZ(6):2024-01-31T00:00Z",

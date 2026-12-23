@@ -30,7 +30,6 @@ import java.time.ZoneOffset
  * bugs are tracked in https://github.com/partiql/partiql-lang-kotlin/issues/2050), and the partiql-eval
  * test lists each case:
  * - a `DOUBLE PRECISION` value whose magnitude fits `REAL` casts to `REAL` (`CastTable` rejects every negative value);
- * - `DOUBLE PRECISION` to `SMALLINT` checks the range (`CastTable` wraps around);
  * - a string that isn't `true` or `false` to `BOOLEAN` is 22018, and an exact number too large for `BIGINT` is 22003
  *   (`CastTable` raises `INTERNAL_ERROR`);
  * - an exact zero with a scale, such as `0.0`, is false (`CastTable` compares with the scale);
@@ -191,7 +190,7 @@ internal object JsonValueCast {
         PType.BOOL -> if (v.boolean) 1 else 0
         PType.DOUBLE -> {
             val d = v.double
-            if (d > max || d < min) throw outOfRange(d, type)
+            if (d.isNaN() || d > max || d < min) throw outOfRange(d, type)
             d.toLong()
         }
         PType.DECIMAL, PType.NUMERIC -> {

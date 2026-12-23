@@ -391,11 +391,7 @@ internal object CastTable {
     private fun registerDoublePrecision() {
         register(DOUBLE, BOOL) { x, _ -> Datum.bool(x.double != 0.0) }
         register(DOUBLE, TINYINT) { x, _ -> datumTinyInt(x.double) }
-        register(DOUBLE, SMALLINT) { x, _ ->
-            Datum.smallint(
-                x.double.toInt().toShort()
-            )
-        }
+        register(DOUBLE, SMALLINT) { x, _ -> datumSmallInt(x.double) }
         register(DOUBLE, INTEGER) { x, _ -> datumInt(x.double) }
         register(DOUBLE, BIGINT) { x, _ -> datumBigInt(x.double) }
         register(DOUBLE, NUMERIC) { x, t ->
@@ -671,14 +667,14 @@ internal object CastTable {
     }
 
     private fun datumInt(value: Float): Datum {
-        if (value > Int.MAX_VALUE || value < Int.MIN_VALUE) {
+        if (value.isNaN() || value > Int.MAX_VALUE || value < Int.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.integer())
         }
         return Datum.integer(value.toInt())
     }
 
     private fun datumInt(value: Double): Datum {
-        if (value > Int.MAX_VALUE || value < Int.MIN_VALUE) {
+        if (value.isNaN() || value > Int.MAX_VALUE || value < Int.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.integer())
         }
         return Datum.integer(value.toInt())
@@ -713,14 +709,14 @@ internal object CastTable {
     }
 
     private fun datumTinyInt(value: Float): Datum {
-        if (value > Byte.MAX_VALUE || value < Byte.MIN_VALUE) {
+        if (value.isNaN() || value > Byte.MAX_VALUE || value < Byte.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.tinyint())
         }
         return Datum.tinyint(value.toInt().toByte())
     }
 
     private fun datumTinyInt(value: Double): Datum {
-        if (value > Byte.MAX_VALUE || value < Byte.MIN_VALUE) {
+        if (value.isNaN() || value > Byte.MAX_VALUE || value < Byte.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.tinyint())
         }
         return Datum.tinyint(value.toInt().toByte())
@@ -742,7 +738,14 @@ internal object CastTable {
     }
 
     private fun datumSmallInt(value: Float): Datum {
-        if (value > Short.MAX_VALUE || value < Short.MIN_VALUE) {
+        if (value.isNaN() || value > Short.MAX_VALUE || value < Short.MIN_VALUE) {
+            throw PErrors.numericOutOfRangeException(value.toString(), PType.smallint())
+        }
+        return Datum.smallint(value.toInt().toShort())
+    }
+
+    private fun datumSmallInt(value: Double): Datum {
+        if (value.isNaN() || value > Short.MAX_VALUE || value < Short.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.smallint())
         }
         return Datum.smallint(value.toInt().toShort())
@@ -760,14 +763,14 @@ internal object CastTable {
     }
 
     private fun datumBigInt(value: Double): Datum {
-        if (value > Long.MAX_VALUE || value < Long.MIN_VALUE) {
+        if (value.isNaN() || value > Long.MAX_VALUE || value < Long.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.bigint())
         }
         return Datum.bigint(value.toLong())
     }
 
     private fun datumBigInt(value: Float): Datum {
-        if (value > Long.MAX_VALUE || value < Long.MIN_VALUE) {
+        if (value.isNaN() || value > Long.MAX_VALUE || value < Long.MIN_VALUE) {
             throw PErrors.numericOutOfRangeException(value.toString(), PType.bigint())
         }
         return Datum.bigint(value.toLong())
