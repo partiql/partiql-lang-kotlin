@@ -1,0 +1,5 @@
+kind: Fixed
+body: Fixed a window function whose window references another window, e.g. `OVER (w ORDER BY x)`, being planned over that window without the refinement ([#2009](https://github.com/partiql/partiql-lang-kotlin/issues/2009)). It is still reported as `FEATURE_NOT_SUPPORTED`, and is now planned as an error.
+time: 2026-12-23T13:36:25Z
+custom:
+  Author: quatrecentdouze

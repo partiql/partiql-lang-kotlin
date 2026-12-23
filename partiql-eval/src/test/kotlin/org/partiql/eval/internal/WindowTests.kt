@@ -89,6 +89,40 @@ class WindowTests {
     }
 
     /**
+     * A host may evaluate a plan despite planning errors. A window function over an unsupported window then raises the
+     * planner's error in strict mode, and is MISSING in permissive mode; it is not evaluated over the other window.
+     */
+    @ParameterizedTest
+    @MethodSource("windowReferencingOtherWindowTestCases")
+    fun windowReferencingOtherWindowRaisesPlanningErrorAtRuntime(query: String) {
+        val strict = assertThrows<PRuntimeException> { executeDespitePlanningErrors(query, Mode.STRICT()).toList() }
+        assertEquals(PError.FEATURE_NOT_SUPPORTED, strict.error.code())
+        assertEquals("Window referencing other window", strict.error.get("FEATURE_NAME", String::class.java))
+
+        val permissive = executeDespitePlanningErrors(query, Mode.PERMISSIVE())
+        val expected = Datum.bagVararg(row(), row())
+        assertEquals(0, Datum.comparator(true, true).compare(expected, permissive), "Actual: $permissive")
+    }
+
+    /**
+     * Only the function that refines the named window is unsupported; the others over that window are still evaluated.
+     */
+    @Test
+    fun windowReferencedByUnsupportedWindowIsStillEvaluated() {
+        val query = """
+            SELECT t.v AS v, COUNT(t.v) OVER (w ORDER BY t.v) AS running, COUNT(t.v) OVER w AS total, SUM(t.v) OVER () AS s
+            FROM $ORDER_DATA AS t WINDOW w AS (PARTITION BY t.g)
+        """.trimIndent()
+        assertEquals(listOf(PError.FEATURE_NOT_SUPPORTED), planningProblems(query).errors.map { it.code() })
+        val actual = executeDespitePlanningErrors(query, Mode.PERMISSIVE())
+        val expected = Datum.bagVararg(
+            row("v" to 10, "total" to 2L, "s" to 30L),
+            row("v" to 20, "total" to 2L, "s" to 30L),
+        )
+        assertEquals(0, Datum.comparator(true, true).compare(expected, actual), "Actual: $actual")
+    }
+
+    /**
      * SQL:2023 Subclause 9.23, Syntax Rule 3: a window function (including its OVER specification) shall not contain an
      * outer reference or a query expression. For a WINDOW clause definition that no window function uses, Subclause
      * 7.15, Syntax Rule 4 applies.
@@ -156,6 +190,16 @@ class WindowTests {
         val permissive = compiler.prepare(plan, Mode.PERMISSIVE(), Context.of(PErrorCollector())).execute()
         val expected = Datum.bag(listOf(Datum.struct(Field.of("g", Datum.string("a")))))
         assertEquals(0, Datum.comparator(true, true).compare(expected, permissive), "Actual: $permissive")
+    }
+
+    private fun executeDespitePlanningErrors(query: String, mode: Mode): Datum {
+        val statement = PartiQLParser.standard().parse(query).statements.single()
+        val session = Session.builder()
+            .catalog("default")
+            .catalogs(Catalog.builder().name("default").build())
+            .build()
+        val plan = PartiQLPlanner.standard().plan(statement, session, Context.of(PErrorCollector())).plan
+        return PartiQLCompiler.standard().prepare(plan, mode, Context.of(PErrorCollector())).execute()
     }
 
     private fun planningProblems(query: String, inlineWith: Boolean = true): PErrorCollector {
@@ -1212,6 +1256,10 @@ class WindowTests {
         fun windowReferencingOtherWindowTestCases() = listOf(
             "SELECT RANK() OVER (w ORDER BY t.v) AS r FROM $ORDER_DATA AS t WINDOW w AS (PARTITION BY t.g)",
             "SELECT RANK() OVER w2 AS r FROM $ORDER_DATA AS t WINDOW w1 AS (ORDER BY t.v), w2 AS (w1)",
+            "SELECT COUNT(t.v) OVER (w ORDER BY t.v) AS r FROM $ORDER_DATA AS t WINDOW w AS (PARTITION BY t.g)",
+            "SELECT RANK() OVER (w PARTITION BY t.g) AS r FROM $ORDER_DATA AS t WINDOW w AS (ORDER BY t.v)",
+            "SELECT RANK() OVER (w PARTITION BY t.g) AS r FROM $ORDER_DATA AS t WINDOW w AS ()",
+            "SELECT COUNT(t.v) OVER (w2) AS r FROM $ORDER_DATA AS t WINDOW w1 AS (PARTITION BY t.g), w2 AS (w1 ORDER BY t.v)",
         )
 
         @JvmStatic
