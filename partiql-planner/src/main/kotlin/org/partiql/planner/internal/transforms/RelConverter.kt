@@ -543,10 +543,8 @@ internal object RelConverter {
             // Grab window definitions and add to internal data structure
             val windows = InternalWindowDefinitions(env)
             select.window?.definitions?.map {
-                it.specification.existingName?.let {
-                    env.listener.report(PErrors.featureNotSupported("Window referencing other window"))
-                }
-                windows.addWindowDef(it.name.text, it.specification)
+                val error = it.specification.existingName?.let { reportWindowReferencingOtherWindow() }
+                windows.addWindowDef(it.name.text, it.specification, error)
             }
 
             // Loop through functions and add to internal data structure
@@ -555,10 +553,9 @@ internal object RelConverter {
                 // We currently don't support creating windows from windows.
                 // If an existing name exists, we need to make sure that we aren't partitioning/sorting against it.
                 if (spec.existingName != null) {
-                    if (spec.orderClause != null || spec.partitionClause != null) {
-                        env.listener.report(PErrors.featureNotSupported("Window referencing other window"))
-                    }
-                    windows.addFunctionWithWindowRef(spec.existingName!!.text, function, bindingName)
+                    val refinesWindow = spec.orderClause != null || spec.partitionClause != null
+                    val error = if (refinesWindow) reportWindowReferencingOtherWindow() else null
+                    windows.addFunctionWithWindowRef(spec.existingName!!.text, function, bindingName, error)
                 } else {
                     windows.addFunctionWithInLineWindowSpec(spec, function, bindingName)
                 }
@@ -580,7 +577,29 @@ internal object RelConverter {
                 val op = relOpWindow(window.name, current, functionNodes, partitions, orderBy)
                 rel(type, op)
             }
-            return Pair(sel, rel)
+            return Pair(sel, convertUnsupportedWindowFunctions(rel, windows.getUnsupportedFunctions()))
+        }
+
+        private fun reportWindowReferencingOtherWindow(): PError {
+            val error = PErrors.featureNotSupported("Window referencing other window")
+            env.listener.report(error)
+            return error
+        }
+
+        /**
+         * Appends each window function whose window is not supported as an error that keeps the problem reported for it.
+         * Planning it over the window it references instead would drop the refinement, e.g. the ORDER BY of
+         * `OVER (w ORDER BY x)`, and change the result.
+         * @param functions the binding name and the problem of each window function.
+         */
+        private fun convertUnsupportedWindowFunctions(input: Rel, functions: List<Pair<String, PError>>): Rel {
+            if (functions.isEmpty()) {
+                return input
+            }
+            val bindings = input.type.schema.indices.map { rex(ANY, rexOpVarLocal(0, it)) }
+            val errors = functions.map { (_, error) -> rex(ANY, rexOpErr(error)) }
+            val schema = input.type.schema + functions.map { (name, _) -> relBinding(name, ANY, null) }
+            return rel(relType(schema, emptySet()), relOpProject(input, bindings + errors))
         }
 
         private class InternalWindowDefinitions(
@@ -588,10 +607,14 @@ internal object RelConverter {
         ) {
             private val definitions = mutableMapOf<String, InternalWindowDefinition>()
             private val inLineWindowDefs = mutableListOf<InternalWindowDefinition>()
+            private val unsupportedFunctions = mutableListOf<Pair<String, PError>>()
 
-            fun addWindowDef(name: String, spec: WindowSpecification) {
+            /**
+             * @param error the problem reported for [spec] if it is not supported.
+             */
+            fun addWindowDef(name: String, spec: WindowSpecification, error: PError?) {
                 assertKeyDoesNotExist(name)
-                definitions[name] = InternalWindowDefinition(name, spec, mutableListOf(), mutableListOf())
+                definitions[name] = InternalWindowDefinition(name, spec, mutableListOf(), mutableListOf(), error)
             }
 
             fun addFunctionWithInLineWindowSpec(spec: WindowSpecification, function: ExprWindowFunction, functionBinding: String) {
@@ -601,8 +624,16 @@ internal object RelConverter {
                 inLineWindowDefs.add(def)
             }
 
-            fun addFunctionWithWindowRef(name: String, function: ExprWindowFunction, functionBinding: String) {
+            /**
+             * @param error the problem reported for the window specification of [function] if it is not supported.
+             */
+            fun addFunctionWithWindowRef(name: String, function: ExprWindowFunction, functionBinding: String, error: PError?) {
                 val def = getStrict(name) ?: return
+                val unsupported = error ?: def.error
+                if (unsupported != null) {
+                    unsupportedFunctions.add(functionBinding to unsupported)
+                    return
+                }
                 def.functions.add(function)
                 def.functionBindings.add(functionBinding)
             }
@@ -610,6 +641,11 @@ internal object RelConverter {
             fun getAll(): List<InternalWindowDefinition> {
                 return definitions.values + inLineWindowDefs
             }
+
+            /**
+             * @return the binding name and the problem of each window function whose window is not supported.
+             */
+            fun getUnsupportedFunctions(): List<Pair<String, PError>> = unsupportedFunctions
 
             private fun assertKeyDoesNotExist(name: String) {
                 if (definitions.containsKey(name)) {
@@ -632,7 +668,8 @@ internal object RelConverter {
             val name: String? = null,
             val spec: WindowSpecification,
             val functions: MutableList<ExprWindowFunction>,
-            val functionBindings: MutableList<String>
+            val functionBindings: MutableList<String>,
+            val error: PError? = null
         )
 
         private fun convertSort(it: Sort): Rel.Op.Sort.Spec {
@@ -668,17 +705,7 @@ internal object RelConverter {
             if (window.spec.orderClause != null) {
                 return
             }
-            // A WINDOW clause definition based on another window, e.g. `w2 AS (w1)`, inherits that window's ordering
-            // clause (SQL:2023 Subclause 7.15); it has already been reported as unsupported ("Window referencing other
-            // window"), so do not also report that its ORDER BY is missing.
-            if (window.spec.existingName != null) {
-                return
-            }
             window.functions
-                // A function that refines a named window with its own ORDER BY, e.g. `OVER (w ORDER BY x)`, has
-                // already been reported as unsupported ("Window referencing other window"); do not also report that
-                // its ORDER BY is missing.
-                .filter { it.windowSpecification.orderClause == null }
                 .mapNotNull { windowOrderRequiredName(it.functionType) }
                 .forEach {
                     env.listener.report(
