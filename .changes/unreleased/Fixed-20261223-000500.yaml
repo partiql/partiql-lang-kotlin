@@ -1,0 +1,5 @@
+kind: Fixed
+body: Fixed `CAST` and `JSON_VALUE ... RETURNING` giving 0 for NaN, such as the string `'nan'`, when the target is an integer type, and `CAST` of an out-of-range `DOUBLE PRECISION` to `SMALLINT` wrapping around ([#2072](https://github.com/partiql/partiql-lang-kotlin/issues/2072)).
+time: 2026-12-23T00:05:00Z
+custom:
+  Author: quatrecentdouze

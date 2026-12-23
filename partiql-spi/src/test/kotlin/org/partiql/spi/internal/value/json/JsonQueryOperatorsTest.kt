@@ -159,6 +159,16 @@ class JsonQueryOperatorsTest {
     }
 
     @Test
+    fun `JSON_VALUE of a string that reads as NaN is out of range for an integer type`() {
+        for (type in listOf(PType.tinyint(), PType.smallint(), PType.integer(), PType.bigint())) {
+            assertTrue(value(Datum.string("\"nan\""), "lax $", type).isNull, "$type") // 22003
+            assertEquals(PError.NUMERIC_VALUE_OUT_OF_RANGE, code { default(Datum.string("nan"), type) }, "$type")
+        }
+        assertEquals(-1, value(Datum.string("\"nan\""), "lax $", PType.integer(), onError = DEFAULT, errorDefault = Datum.integer(-1)).int)
+        assertTrue(value(Datum.string("\"nan\""), "lax $", PType.doublePrecision()).double.isNaN())
+    }
+
+    @Test
     fun `JSON_VALUE DEFAULT ON EMPTY and ON ERROR`() {
         assertEquals(0, value(p, "lax $.age", PType.integer(), DEFAULT, Datum.integer(0)).int)
         // Strict mode: a missing member is an error, so ON ERROR applies, not ON EMPTY.
